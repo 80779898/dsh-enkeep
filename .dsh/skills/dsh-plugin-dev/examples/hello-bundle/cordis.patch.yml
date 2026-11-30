@@ -1,0 +1,8 @@
+# This file is the bundle's configuration layer. When a profile lists
+# "dsh-hello-bundle" in dsh.profile.bundles, this patch is applied as one layer.
+#
+# - insert adds rows; `name` is the bare package name (Node resolution), and the
+#   host half's exported `name` must match it.
+- insert:
+    - id: hello-bundle
+      name: dsh-hello-bundle
