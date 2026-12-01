@@ -771,9 +771,9 @@ window.__ModuleLoader__.load({
 
     // --- Activity selection (pure) -------------------------------------------
     // 三类命中任一即入选：N 小时内更新 / 运行中 / 未读完成(completionUnread)。
-    // 排除 blank、subagent 子行、归档会话。返回按 updatedAt 倒序（最近活动在前）、Id 字典序兜底的有限列表。
+    // 排除 blank、subagent 子行、归档会话。返回按 id 字典序排列的有限列表（顺序恒定）。
     // 会话列表最多显示的会话数：默认 20，可被设置页 activityItemLimit 覆盖。
-    // 筛选/排序逻辑：活动时间窗入选 + 按 updatedAt 倒序（Id 兜底） + 置顶优先。
+    // 筛选/排序逻辑：活动时间窗入选 + 按 id 字典序（静态） + 置顶优先。
     const DEFAULT_ITEM_LIMIT = 20
     const clampItemLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_ITEM_LIMIT
     // 下区外派列表独立上限默认 10（与上区会话数互不影响；与 280px 高度匹配）。
@@ -878,20 +878,18 @@ window.__ModuleLoader__.load({
         }
         out.push({ id, state, awaiting, current: isCurrent, pinned: isPinned, dispatch, isWorker, activeDerived: hasActiveDerived, derivedCounts: d, activityCount, countKind, label: sessionLabel(row, id), rawTitle, updatedAt: row.updatedAt || 0 })
       }
-      // 排序分两段：置顶区在前，普通区在后；各自按 updatedAt 倒序（最近活动在前），
-      // updatedAt 相同时以不可变的 id（session-<uuid>）字典序兜底，保证结果稳定。
-      // current 只作高亮/徽标，不排序。
-      const byRecentOrder = (a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-      // 有活跃派生的会话即使 updatedAt 较旧也要排在普通组前面，否则截断时
-      // 会被更新的会话挤掉，用户看不到它仍在运行（状态提升被抵消）。
-      const byAttention = (a, b) => (Number(!!b.activeDerived) - Number(!!a.activeDerived)) || byRecentOrder(a, b)
-      // per-Tab 截断（已拍板的新语义）：先按 dispatch 分成两组，每组各自
-      // "置顶优先 + 有活跃派生优先 + updatedAt 倒序"，再各自截 N —— 合计最多 2N。
+      // 排序分两段：置顶区在前，普通区在后；各自按不可变的 id（session-<uuid>）
+      // 字典序排列 —— 顺序恒定，不随 updatedAt 或活跃派生状态变动（用户偏好：
+      // 浮动对话框的「对话」列表保持静态排序）。
+      // current / activeDerived 只作高亮/徽标/状态显示，不参与排序。
+      const byIdOrder = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+      // per-Tab 截断：先按 dispatch 分成两组，每组各自
+      // "置顶优先 + id 字典序"，再各自截 N —— 合计最多 2N。
       // 置顶仍计入所在 Tab 的名额；这与旧的"全区合计 N"语义不同。
       const limit = clampItemLimit(itemLimit)
       const take = (rows) => {
-        const pinnedRows = rows.filter((r) => r.pinned).sort(byRecentOrder)
-        const normalRows = rows.filter((r) => !r.pinned).sort(byAttention)
+        const pinnedRows = rows.filter((r) => r.pinned).sort(byIdOrder)
+        const normalRows = rows.filter((r) => !r.pinned).sort(byIdOrder)
         return pinnedRows.concat(normalRows).slice(0, limit)
       }
       return {
@@ -1392,7 +1390,7 @@ window.__ModuleLoader__.load({
         const state = awaiting ? 'awaiting' : (running ? 'ongoing' : (unread ? 'unread' : 'idle'))
         allRows.push({ id, state, label: dispatchLabel(row, id), updatedAt: row.updatedAt || 0 })
       }
-      // 排序口径与 selectActivity 的 byRecentOrder 一致：updatedAt 倒序、Id 字典序兜底。
+      // 下区外派列表排序：updatedAt 倒序、Id 字典序兜底（与上区静态 id 排序不同，保持原样）。
       allRows.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       const rows = allRows.slice(0, clampDispatchLimit(dispatchLimit))
 
