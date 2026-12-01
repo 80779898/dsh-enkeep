@@ -372,8 +372,7 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
       '[data-enkeep-quick-item]:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
       '[data-enkeep-quick-item]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
-      // Explicit queue/steer send-mode buttons (right of the quick row).
-      '[data-enkeep-send-modes]{display:flex;align-items:center;gap:4px;flex:0 0 auto;}',
+      // Alternate send button (beside the native Send button, in input.right).
       '[data-enkeep-send-mode]{flex:0 0 auto;padding:3px 9px;font-size:12px;line-height:18px;',
       'border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);',
       'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
@@ -1414,58 +1413,79 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * SendModeButtons — explicit queue / steer submit buttons on the composer dock.
+     * AlternateSendButton — one button that submits the mode OPPOSITE to the
+     * configured busy-Enter preference, placed beside the native Send button so
+     * the two buttons together cover queue and steer without touching config.
      *
-     * Uses the session's shell `submit(mode, source)` — the same shell object the
-     * native Send button drives through the bar's keyboard face (both resolve via
-     * InputHub.shellFor(binding)). The shell is obtained from the public session
-     * service in the dock entry's inject (conversation.input.for(actx)), NOT from
-     * the bar's private `keyboard` inject, which is never handed across a slot /
-     * plugin boundary. Each button submits the current draft with a fixed mode
-     * without touching the host's "busy Enter" setting. Renders nothing when the
-     * shell cannot be resolved (graceful degradation, no fallback to the
-     * queue-only inputActions.submit()).
+     * `busyEnter` is read from the official settings form ('ui-conversation'):
+     *   queue (default) -> this button steers ("插话发送")
+     *   steer           -> this button queues ("排队发送")
+     * The native primary button uses `busyEnter` for plain Enter, so the two are
+     * complementary. Submit rides the session shell (the same object the native
+     * Send button drives), resolved from the public session service in the
+     * input.right slot entry's inject — never the bar's private `keyboard` face.
      */
-    function SendModeButtons({ shell, useInput, useSessionStatus, sessionId }) {
+    function AlternateSendButton({ shell, busyEnter, useInput, useSessionStatus, useSession, sessionId }) {
       if (!shell || typeof shell.submit !== 'function') return null
+      const mode = busyEnter === 'steer' ? 'queue' : 'steer'
+      const label = mode === 'steer' ? '插话发送' : '排队发送'
       const input = typeof useInput === 'function' ? useInput((s) => s) : undefined
       const statuses = typeof useSessionStatus === 'function' ? useSessionStatus((s) => s) : undefined
       const st = statuses && typeof statuses.get === 'function' && sessionId !== void 0 ? statuses.get(sessionId) : undefined
       const running = !!(st && st.running === true)
+      // Steer is unavailable for non-continuable subagents (official :18827:
+      // steeringAvailable = subagent === null || subagent.address.mode === 'continuable').
+      // useSession is a root standard hook, so it is reachable in session slots.
+      const session = typeof useSession === 'function' ? useSession((s) => s) : undefined
+      const subagent = session ? session.subagent : undefined
+      const steeringAvailable = subagent == null || (subagent.address && subagent.address.mode === 'continuable')
       const draft = input && typeof input.draft === 'string' ? input.draft : ''
       const phase = input ? input.phase : 'plain'
       const attachments = input && Array.isArray(input.attachmentIds) ? input.attachmentIds.length : 0
       const hasContent = draft.trim() !== '' || attachments > 0
-      const canSubmit = hasContent && phase === 'plain'
-      const button = (mode, label) => h('button', {
+      // Steer needs a running turn AND a steer-capable session (official
+      // resolveSubmitMode forces queue otherwise), so disable it when either fails.
+      const disabled = !hasContent || phase !== 'plain' || (mode === 'steer' && (!running || !steeringAvailable))
+      return h('button', {
         type: 'button', 'data-enkeep-send-mode': mode,
         title: label,
-        disabled: !canSubmit || (mode === 'steer' && !running),
+        disabled,
         onMouseDown: (e) => e.preventDefault(),
         onClick: () => shell.submit(mode, 'click'),
       }, label)
-      return h('div', { 'data-enkeep-send-modes': true, role: 'group', 'aria-label': '发送方式' },
-        [button('queue', '排队发送'), button('steer', '插话发送')])
+    }
+
+    /** Slot wrapper: subscribes to the official settings form so the button's
+     * mode/label follow busyEnter changes live, then renders the button. */
+    function AlternateSendSlot({ shell, convForm, useInput, useSessionStatus, useSession, sessionId }) {
+      const [, force] = React.useState(0)
+      React.useEffect(() => {
+        if (!convForm || typeof convForm.subscribe !== 'function') return undefined
+        return convForm.subscribe(() => force((n) => n + 1))
+      }, [convForm])
+      let busyEnter = 'queue'
+      if (convForm && typeof convForm.getSnapshot === 'function') {
+        const snap = convForm.getSnapshot() || {}
+        const v = snap.value || snap
+        if (v.busyEnter === 'steer' || v.busyEnter === 'queue') busyEnter = v.busyEnter
+      }
+      return h(AlternateSendButton, { shell, busyEnter, useInput, useSessionStatus, useSession, sessionId })
     }
 
     // Above-composer dock: current-session plain label (left) + high-frequency
     // prompt buttons (right, same row). `useSessions`/`sessionId`/`useInput`/
     // `inputActions` are standard props auto-injected into session-scope slots.
     // `form` is supplied via inject so the quick row can read quickPromptCount.
-    function ComposerDock({ form, useSessions, sessionId, useInput, inputActions, shell, useSessionStatus }) {
+    function ComposerDock({ form, useSessions, sessionId, useInput, inputActions }) {
       const [, force] = React.useState(0)
       React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
       // The current-session label now lives in the conversation header only;
       // this dock keeps just the quick-prompt row. useSessions/sessionId are
       // still forwarded to QuickPrompts.
-      const v = form.getSnapshot().value || {}
-      const showWords = v.showCommonWords !== false
-      const showSendMode = v.showSendModeButtons !== false
+      const showWords = (form.getSnapshot().value || {}).showCommonWords !== false
       const quick = showWords ? h(QuickPrompts, { form, useInput, inputActions, useSessions, sessionId }) : null
-      const sendModes = showSendMode ? h(SendModeButtons, { shell, useInput, useSessionStatus, sessionId }) : null
-      if (!quick && !sendModes) return null
-      // Two separate children (not an array) so React never warns about missing keys.
-      return h('div', { 'data-enkeep-composer-current': true }, quick, sendModes)
+      if (!quick) return null
+      return h('div', { 'data-enkeep-composer-current': true }, quick)
     }
 
     // --- Activity bar: always-on floating strip of active sessions -----------
@@ -3153,7 +3173,7 @@ window.__ModuleLoader__.load({
             h('span', null, '显示常用词按钮（输入框右侧）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showSendMode, onChange: (e) => set('showSendModeButtons', e.target.checked) }),
-            h('span', null, '显示排队发送 / 插话发送双按钮（输入框下方）')),
+            h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '高频提示词数量（1~12）'),
             h('input', {
@@ -3484,29 +3504,13 @@ window.__ModuleLoader__.load({
             name: 'conversation.composer.dock',
             id: 'enkeep-composer-dock',
             order: -1,
-            // The shell is the same object the native Send button drives, resolved
-            // through the public session service (official queue dock uses the same
-            // pattern). The bar's `keyboard` inject is package-internal and is never
-            // handed to child slots, so it cannot be used here.
-            inject: (sessionId) => {
-              let shell
-              try {
-                const actx = ctx.sessions.scope(sessionId)
-                const conv = actx && actx.get('conversation')
-                shell = conv && conv.input && conv.input.for(actx)
-              } catch (e) {
-                shell = undefined
-              }
-              return { form, shell }
-            },
+            inject: () => ({ form }),
           }, (props) => h(ComposerDock, {
             form: props.form,
             useSessions: props.useSessions,
             sessionId: props.sessionId,
             useInput: props.useInput,
             inputActions: props.inputActions,
-            shell: props.shell,
-            useSessionStatus: props.useSessionStatus,
           })))
           return () => { stopDock(); stopStyle() }
         }, 'enkeep: composer dock')
@@ -3540,6 +3544,54 @@ window.__ModuleLoader__.load({
           sync()
           return () => { stopSub(); stopWords?.(); stopStyle() }
         }, 'enkeep: common words')
+
+        // (7) Alternate send button: one button beside the native Send button,
+        // submitting the mode opposite to the configured busy-Enter preference.
+        // The official preference lives in the 'ui-conversation' settings form;
+        // subscribe so the button label/mode follow config changes live.
+        ctx.effect(() => {
+          const convForm = ctx.configForms && typeof ctx.configForms.get === 'function'
+            ? ctx.configForms.get('ui-conversation') : undefined
+          let stopButton = null
+          const sync = () => {
+            const want = (form.getSnapshot().value || {}).showSendModeButtons !== false
+            if (want && stopButton === null) {
+              stopButton = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+                name: 'conversation.input.right',
+                id: 'enkeep-alternate-send',
+                order: 31,
+                // Resolve the session shell from the public session service — the
+                // same shell the native Send button drives. Never the bar's private
+                // `keyboard` inject, which is not handed to child slots.
+                inject: (sessionId) => {
+                  let shell
+                  try {
+                    const actx = ctx.sessions.scope(sessionId)
+                    const conv = actx && actx.get('conversation')
+                    shell = conv && conv.input && conv.input.for(actx)
+                  } catch (e) {
+                    shell = undefined
+                  }
+                  return { shell }
+                },
+              }, (props) => h(AlternateSendSlot, {
+                shell: props.shell,
+                convForm,
+                useInput: props.useInput,
+                useSessionStatus: props.useSessionStatus,
+                useSession: props.useSession,
+                sessionId: props.sessionId,
+              })))
+            } else if (!want && stopButton !== null) {
+              const stop = stopButton
+              stopButton = null
+              stop()
+            }
+          }
+          const stopSub = form.subscribe(sync)
+          sync()
+          return () => { stopSub(); stopButton?.() }
+        }, 'enkeep: alternate send')
       },
     }
   },

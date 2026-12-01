@@ -1,6 +1,6 @@
 # dsh-enkeep 输入框双发送按钮方案（排队发送 / 插话发送）
 
-> 状态：**实施中（阶段4审查发现 Critical 后修订方案，回阶段3修复）；改代码仅限本方案允许范围**
+> 状态：**实施中（用户二次修订：改为单个互补按钮，放到原生发送按钮旁；已落盘待实施）**
 > 适用范围：`C:\dev\dsh-enkeep`（Host `index.js` + Client `client.js` + `cordis.patch.yml`）
 > 规则：只写步骤、内容、功能、技术、每步验收与成功标准；**不规划时间**。
 
@@ -179,6 +179,48 @@
 
 ---
 
+### 2.6 用户二次修订 —— 单按钮互补方案（覆盖 2.5 的双按钮落点）
+
+**用户新需求（原话要点）**：按钮不要放输入框下方，要放到**原生发送按钮旁边并排**；并且**只添加一个按钮**支持"另外一个方式"，**判断当前设置里配置的默认发送方式**——这样充分利用原生主按钮、与配置不冲突。
+
+**为什么合理**：官方主按钮的 mode 由 `resolveSubmitMode(busyEnter, running, "enter", steeringAvailable)` 决定（`:18951`），即普通 Enter 跟随配置 `busyEnter`；加速键走互补模式。因此"另一个方式"= 配置的相反模式，正好由官方主按钮之外的**一个**补充按钮承担，既不重复也不改配置。
+
+**配置读取（已实证可达）**：`busyEnter` 存在官方 settings 命名空间 `ui-conversation`（`dsh-client-ui-conversation/lib/client.js:15932-15940`），字段 `busyEnter`，取值 `queue`/`steer`，默认 `queue`。enkeep client 已 inject `configForms`，可用 `ctx.configForms.get('ui-conversation')` 读取并 `subscribe`。
+
+**按钮落点（已实证）**：`conversation.input.right` slot 位于 trailing 区、紧邻原生发送按钮（`lib/client.js:19074-19131`），是 session-scope list slot；enkeep 已有该 slot 的 common-words entry（order 30）。补充按钮作为该 slot 的新 entry（order 31）插入，与发送按钮并排。
+
+**单按钮语义**：
+
+| 配置 `busyEnter` | 原生主按钮（普通 Enter 语义） | 补充按钮（本方案） |
+|---|---|---|
+| `queue`（默认） | 排队发送 | **插话发送**（`steer`） |
+| `steer` | 插话发送 | **排队发送**（`queue`） |
+
+- 补充按钮 mode = `busyEnter === 'steer' ? 'queue' : 'steer'`，标签随配置动态显示（「插话发送」/「排队发送」），**不写配置**。
+- 点击调 `shell.submit(补充mode, 'click')`（shell 来源同 §2.5，会话服务 `conversation.input.for(actx)`，已实证可达）。
+- 非运行态：`steer` 不可用（官方 `resolveSubmitMode` 在 `!running` 时强制 queue），故当补充按钮为 steer 且会话非 running 时**禁用**；为 queue 时按普通规则（空草稿/上传中禁用）。
+- 配置变化时按钮标签/mode 实时更新（订阅 configForms）。
+
+**相对 2.5 的简化**：移除 composer dock 的双按钮（`SendModeButtons` 两个按钮、`ComposerDock` 的 sendModes 渲染、dock CSS）；保留 `showSendModeButtons` 开关，改为控制这个单按钮的显隐。`useSessionStatus`（running）改从 input.right 的 props 取（标准 hook，已实证可达）。
+
+**验收**：配置 queue → 出现「插话发送」按钮，点击产生 steer；配置 steer → 出现「排队发送」按钮，点击产生 queue；原生主按钮行为不变；非运行态 steer 按钮禁用；开关可隐藏；无 dock 残留。
+
+---
+
+### 2.7 阶段4审核修正（单按钮实施后的复查）
+
+单按钮实施后按 code-review 标准复查，发现 1 处 Important + 2 处 Minor，登记为钉死任务，逐条修复：
+
+| 编号 | 级别 | 问题 | 修复 | 验收 |
+|---|---|---|---|---|
+| R1 | Important | 设置页文案仍是「显示排队发送 / 插话发送双按钮（输入框下方）」，与单按钮+发送按钮旁不符 | 改为「在发送按钮旁显示互补发送按钮（插话/排队）」 | 设置页显示新文案，语义与实现一致 |
+| R2 | Minor | `AlternateSendButton` 只用 `running` 判 steer 可用性，未检查 `steeringAvailable`（官方还看 `subagent === null || subagent.address.mode === 'continuable'`，`:18827`） | 从 `useSession` 取 subagent 派生 `steeringAvailable`，steer 按钮在其为 false 时禁用 | subagent 非 continuable 会话里，mode=steer 的按钮禁用 |
+| R3 | Minor | apply 时 `ctx.configForms.get('ui-conversation')` 若早于官方模块注册，mode 固定 queue | 保持现状：`AlternateSendSlot` 已订阅 convForm 实时更新 + 默认 queue 兜底，加载顺序风险由订阅消除，不改代码 | 配置变化后按钮实时更新（Step 4 用例已覆盖） |
+
+R1/R2 为本次修复范围（局部实现，不扩大）；R3 判定为无需改动（已有兜底），记录理由不删。
+
+---
+
 ### Step 1 · 功能开关配置（Host + patch）
 
 **内容**
@@ -202,27 +244,32 @@
 
 **内容**
 
-在 `ComposerDock` 组件内新增两个按钮（或按 2.2 备选注册独立条目）：
+按 §2.6 单按钮互补方案实现（覆盖 §2.5 的双按钮落点）：
 
-1. 状态读取：`useInput` 拿 draft / phase / attachmentIds；`useSessionStatus` 派生 running（标准 hook，可达）。取消 busyEnter 高亮读取（见 §2.5 第4点）。
-2. 点击处理：
-   - 唯一路径（§2.5）：`shell.submit('queue', 'click')` / `shell.submit('steer', 'click')`；shell 由 dock entry 的 `inject(sessionId)` 经 `ctx.sessions.scope(sessionId).get('conversation').input.for(actx)` 解析并作为 prop 传入。路径 B（合成 keydown）不再采用。
-3. 交互细节：`onMouseDown={e => e.preventDefault()}` 保持输入焦点（F9）；按钮带 `type="button"`、`data-enkeep-send-mode` 标记、`aria-label`；禁用态用原生 `disabled`。
-4. 不改官方设置、不改草稿内容、不触发额外副作用。
-5. 若走 2.2 备选（注册独立 slot 条目）：必须在 `ctx.effect` 内注册并返回 `stopDock` disposer，与现有 `enkeep: composer dock` effect 同构，避免 HMR 重复注册。
+1. 新增 `AlternateSendButton` 组件，注册到 `conversation.input.right` slot（order 31，与常用词按钮同 slot、紧邻原生发送按钮）：
+   - `busyEnter`：由 `ctx.configForms.get('ui-conversation')` 读取（inject configForms 已有），`form.subscribe` 实时更新；`mode = busyEnter === 'steer' ? 'queue' : 'steer'`，标签为「排队发送」/「插话发送」。
+   - `shell`：由该 slot entry 的 `inject(sessionId)` 经 `ctx.sessions.scope(id).get('conversation').input.for(actx)` 解析（§2.5 同款，官方可达 API）。
+   - 状态：`useInput` 拿 draft/phase/attachmentIds；`useSessionStatus` 派生 running。
+   - 点击：`shell.submit(mode, 'click')`，不写配置、不改草稿。
+2. 禁用规则：空草稿/上传中/phase 非 plain → 禁用；mode 为 steer 且非 running → 禁用（官方 `!running` 强制 queue，steer 不可用）。
+3. 交互细节：`onMouseDown={e.preventDefault()}` 保焦点；`type="button"`、`data-enkeep-send-mode`、`aria-label`、原生 `disabled`。
+4. **移除** composer dock 的 `SendModeButtons` 双按钮、`ComposerDock` 的 sendModes 渲染与转发；保留 `showSendModeButtons` 开关，改控这个单按钮的显隐。
+5. 注册与清理：在 `ctx.effect` 内注册 slot entry，返回 disposer，与现有 common-words effect 同构，避免 HMR 重复注册。
 
-**技术**：React（浏览器模块表）、官方会话服务 shell 显式 mode 提交、Cordis `ctx.inject(['conversation','sessions'])`；全部逻辑在组件内，无模块顶层副作用。
+**技术**：React（浏览器模块表）、官方会话服务 shell 显式 mode 提交、Cordis `ctx.inject(['conversation','sessions','configForms'])`；全部逻辑在组件内，无模块顶层副作用。
 
-**文案语言（审核补）**：官方 UI 插件规范要求可见文案走 Client locale（`ui-plugin.md:12`），但 enkeep 现有所有 UI 文案均为中文硬编码。本方案**沿用 enkeep 现有硬编码中文风格**以保持模块内一致性，不单独为两个按钮引入 locale 资源；若后续 enkeep 整体接入 locale，这两个按钮文案一并迁移。此为有意决策，不是遗漏。
+**文案语言（审核补）**：沿用 enkeep 现有硬编码中文风格，不引入 locale 资源（有意决策，非遗漏）。
 
 **验收**
-- 非运行态：两个按钮都表现为 queue，插话按钮禁用。
-- 运行态且支持 steer：点排队按钮 → 消息以 queue 进入队列；点插话按钮 → 消息以 steer 立即注入当前 turn。
-- 点击后草稿被清空、附件随消息提交（与官方主按钮行为一致）。
-- 官方主按钮、Enter、Ctrl/Cmd+Enter 行为不变；设置页值不被按钮修改。
-- 连续快速点击不会重复提交（按钮在 `submitting`/`adjudicating` 阶段禁用）。
+- 配置 `queue`（默认）→ 出现「插话发送」按钮；点它 → 消息以 steer 注入当前 turn。
+- 配置 `steer` → 出现「排队发送」按钮；点它 → 消息以 queue 入队。
+- 切换官方设置里的"繁忙时发送行为"后，按钮标签与模式实时随之变化。
+- 原生主按钮、Enter、Ctrl/Cmd+Enter 行为不变；设置页值不被按钮修改。
+- 非运行态：mode 为 steer 时按钮禁用；mode 为 queue 时空草稿禁用。
+- 连续快速点击不重复提交（phase 非 plain 时禁用）。
+- 输入框下方 dock 行不再有 enkeep 的双按钮残留。
 
-**成功标准**：两个按钮分别产生正确的 queue / steer 结果，且对官方行为零回归。
+**成功标准**：单按钮按配置为原生主按钮提供互补模式，点击产生正确 queue/steer，对官方行为零回归。
 
 ---
 
@@ -230,9 +277,10 @@
 
 **内容**
 
-1. 新增 `installSendModeStyle()`：幂等插入 `<style data-plugin="dsh-enkeep" data-plugin-css="enkeep-send-mode">`，用 `--dsw-alias-*` / `--dsh-*` 主题变量，作用域限定 `[data-enkeep-send-mode]`。
-2. 沿用现有 composer dock 行宽对齐（`--dsh-composer-card-max-width`、`--dsh-composer-dock-inset`），不新增固定像素宽度。
-3. 注册进 `ctx.effect`，返回 disposer 移除 style；组件卸载后无残留 DOM。
+1. 复用现有 `CURRENT_CSS` 里的 `[data-enkeep-send-mode]` 样式（原双按钮样式），作用域已限定该属性，单按钮继续使用；按钮在 `conversation.input.right` 内与常用词按钮并排。
+2. 样式与原生发送按钮协调：小尺寸、圆角、主题变量（`--dsw-alias-*`），不新增固定像素宽度、不改官方 dock/stats 行。
+3. 移除 composer dock 专用的 `[data-enkeep-send-modes]` 容器样式（单按钮不再用该容器）。
+4. 幂等 `<style>` + disposer 沿用 `installCurrentStyle`，组件卸载后无残留 DOM。
 
 **技术**：与现有 `installCurrentStyle` / `installWordsStyle` 同模式；不读取其它插件的 DOM/样式。
 
@@ -251,12 +299,12 @@
 
 1. 前端刷新（client.js 改动**刷新页面即可**，不重启宿主；若改了 Config/patch 则需要重新组合插件或重启宿主 —— **这两者都必须由用户显式确认后执行，助手不得自动执行**，遵守既有红线"安装后不要自动重启，要等待我来"）。
 2. 覆盖用例：
-   - 空闲会话：两个按钮状态、点击结果；
-   - 运行中会话：分别点击两个按钮，观察 dispatch/队列与 steer 效果；
+   - 默认配置（queue）：出现「插话发送」按钮；空闲禁用、运行中点它产生 steer；
+   - 切配置到 steer：按钮变「排队发送」，点它产生 queue；
    - 有附件/上传中：按钮禁用；
-   - 设置开关关闭/打开；
-   - 官方主按钮 + Enter + Ctrl/Cmd+Enter 各一次；
-   - 与 enkeep 现有 quick prompts / 常用词按钮同排共存。
+   - 设置开关关闭/打开（showSendModeButtons）；
+   - 官方主按钮 + Enter + Ctrl/Cmd+Enter 各一次，确认未被改变；
+   - 按钮与原生发送按钮并排、与常用词按钮同排共存，输入框下方无残留双按钮。
 3. 检查浏览器控制台无报错、无重复 slot 注册告警。
 
 **验收**：逐用例记录实际现象；与官方行为对照。
@@ -284,8 +332,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 功能 | 输入框处两个可见发送按钮：排队发送 / 插话发送；可按开关隐藏；官方设置与快捷键不变 |
-| 技术 | Schemastery volatile Config；Client `window.__ModuleLoader__` + React；`conversation.composer.dock` additive slot；`ctx.inject(['conversation','sessions'])` → `ctx.sessions.scope(id).get('conversation').input.for(actx).submit(mode, 'click')`（§2.5，官方 queue dock 同款 API）；幂等 style + disposer；`onMouseDown.preventDefault()` 保焦点 |
+| 功能 | 原生发送按钮旁**一个**互补按钮：配置为 queue 时显示「插话发送」、配置为 steer 时显示「排队发送」；点击提交相反模式；可按开关隐藏；官方设置与快捷键不变 |
+| 技术 | Schemastery volatile Config；Client `window.__ModuleLoader__` + React；`conversation.input.right` additive slot（与原生发送按钮并排）；`ctx.configForms.get('ui-conversation')` 读 busyEnter；`ctx.sessions.scope(id).get('conversation').input.for(actx).submit(mode, 'click')`（官方 queue dock 同款 shell API）；幂等 style + disposer；`onMouseDown.preventDefault()` 保焦点 |
 | 不采用 | 改宿主源码；`inputActions.submit()`（只能 queue）；绕过 draft 直接 append |
 | 依赖 | 仅现有 enkeep bundle 与官方已挂载服务；无新 npm 依赖 |
 
