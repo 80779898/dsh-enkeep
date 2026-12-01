@@ -252,6 +252,20 @@ R1/R2 为本次修复范围（局部实现，不扩大）；R3 判定为无需�
 
 ---
 
+### 2.10 用户四次反馈 —— 按钮遮挡模型选择组件
+
+**用户反馈**：按钮遮挡了模型选择组件（trigger）本身。
+
+**根因**：按钮 `position:absolute; right:48px` 浮在 row 右下角，占据 row 右边缘往左 48~82px；而 model selector（在 `.standardControls` 的 `[data-slot="conversation.input.model"]`）右端延伸到此区域（窄屏/长模型名时尤其明显），被按钮盖住。下拉菜单本身是 `z-index:1100` 的 portal，不受影响（上次误判为下拉，实为 trigger）。
+
+**方案**：给 model selector 的 root（`[data-slot="conversation.input.model"]` 的直接子元素 `.root`）加 `margin-right`，把 trigger 右端左移，腾出按钮宽度。用 `!important` 覆盖 CSS module 同级特异性。仅当按钮存在时生效（用 `:has()` 关联，避免按钮隐藏时留白）。
+
+**验收**：model trigger 右端不再被按钮覆盖；下拉仍可正常打开且不被遮挡；按钮仍贴着 primary；关闭开关（按钮消失）后 model 布局恢复原状。
+
+**风险**：`:has()` 需较新浏览器（DSH Web 基于 Chromium，支持）；若不支持则退化为基础 `margin-right`（始终留白）。偏移量仍依赖官方常量。
+
+---
+
 ### Step 1 · 功能开关配置（Host + patch）
 
 **内容**

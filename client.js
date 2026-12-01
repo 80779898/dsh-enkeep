@@ -384,6 +384,12 @@ window.__ModuleLoader__.load({
       // When the native stop button appears (running + continuable subagent),
       // shift one more slot left (stop width 34 + gap 12) to avoid overlapping it.
       '[data-enkeep-send-mode][data-enkeep-send-shift="1"]{right:94px;}',
+      // Give the model selector room so the floating button never covers it.
+      // Only applies while our button exists (:has); otherwise leave native layout alone.
+      // Target the ModelSelect root (the slot wrapper is display:contents) so we
+      // don't change the wrapper's box type. 46px = button 34 + gap 12; shift=1 needs 92px.
+      '[data-composer-card]:has([data-enkeep-send-mode]) [data-slot="conversation.input.model"] > *{margin-right:46px!important;}',
+      '[data-composer-card]:has([data-enkeep-send-mode][data-enkeep-send-shift="1"]) [data-slot="conversation.input.model"] > *{margin-right:92px!important;}',
       '[data-enkeep-send-mode]:hover:not(:disabled){background:var(--dsw-alias-button-info-hover);}',
       '[data-enkeep-send-mode]:disabled{opacity:.4;cursor:default;}',
       '[data-enkeep-send-mode]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
