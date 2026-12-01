@@ -1,0 +1,324 @@
+# dsh-enkeep 输入框双发送按钮方案（排队发送 / 插话发送）
+
+> 状态：**实施中（阶段4审查发现 Critical 后修订方案，回阶段3修复）；改代码仅限本方案允许范围**
+> 适用范围：`C:\dev\dsh-enkeep`（Host `index.js` + Client `client.js` + `cordis.patch.yml`）
+> 规则：只写步骤、内容、功能、技术、每步验收与成功标准；**不规划时间**。
+
+---
+
+## 0. 需求与范围
+
+### 0.1 需求
+
+用户反馈：DSH 默认对话追加有两种方式（用户称"插话"和"判断"），当前输入框只有一个按钮，用哪个取决于设置里选了哪个，切换不便。希望在输入框处做成两个按钮或等价的方便方式。
+
+### 0.2 术语澄清（已确认，不再作为未决项）
+
+用户已明确："判断"就是指这两种发送方式里的另一种，不必纠结命名；**需求就是把这两种方式做成两个按钮**。本方案固定按下面的官方术语实现，按钮文案用「排队发送」和「插话发送」。
+
+本机 DSH **0.2.1-rc.2** 源码里只有两种发送模式：
+
+| 官方模式 | 中文文案 | 源码位置 |
+|---|---|---|
+| `queue` | 排队发送 | `dsh-client-ui-conversation/lib/client.js:16039`、`16084` |
+| `steer` | 插话发送 | 同文件 `:16040`、`:16085` |
+
+**没有名为"判断"的模式名**，但用户所指就是这两种发送方式。本方案不再就此追问，按上表两种模式实现两个按钮。
+
+### 0.3 范围边界
+
+- **改**：`C:\dev\dsh-enkeep` 内的 `client.js`、`index.js`（Config）、`cordis.patch.yml`（默认值）、`README.md`（使用说明，可选）。
+- **不改**：DSH 宿主源码与任何 `@deepseek-ai/*` 包、`dsh-assistant`、其它插件、profile 手工配置、用户数据。
+- **不做**：不提交、不推送、不打包安装、不重启 DSH、不写安装后自动重启逻辑。
+- 用户确认方案后才进入实施；实施后按本文件逐条验收。
+
+**勿与现有文档混淆**：`docs/NEW-SESSION-MODE-BUTTONS-PLAN.md` 是「浮动窗口新建对话 `+A`/`+S` 双按钮」（按 preset 新建会话），与本方案的「输入框发送方式双按钮」（queue/steer 提交当前草稿）是**不同需求、不同落点、不同代码路径**，不要互相套用或同时实施。
+
+---
+
+## 1. 已核实的事实（规划依据）
+
+| # | 事实 | 依据 |
+|---|---|---|
+| F1 | 官方有「繁忙时的发送行为」设置（`busyEnter`），描述明确写着"Cmd/Ctrl+Enter 使用另一行为" | `client.js:16082-16085`（中文 locale） |
+| F2 | `resolveSubmitMode(preferred, running, gesture, steeringAvailable)`：普通 Enter 用配置值，加速键取相反值；非运行/不支持 steer 一律 queue | `client.js:15961-15965` |
+| F3 | 主按钮只有一个，标签随配置显示，点击调用 `keyboard.submit(primarySubmitMode, 'click')` | `client.js:18948-18962` |
+| F4 | 可指定模式的底层 API 是 `keyboard.submit(mode, source)`，定义在 shell（`:15164`），并由 `conversation.composer.bar` 的 `inject` 暴露为 `keyboard` | `client.js:15164`、`19880-19944` |
+| F5 | enkeep 已注册 `conversation.composer.dock`（additive list，scope=session），现有 factory 收到标准注入 props：`useSessions`/`sessionId`/`useInput`/`inputActions`，并自带 `inject: () => ({ form })` | `dsh-enkeep/client.js:3430-3445`；官方 `client.js:19916-19919` |
+| F6 | **`inputActions.submit()` 硬编码 `queue`**，不能指定 steer | `client.js:14912-14937` |
+| F7 | 官方 keymap 在 `accelerated && canSteerQueue` 时直接走 `keyboard.steerQueue()`；否则 `keyboard.submit(互补模式)` | `client.js:18360-18370` |
+| F8 | enkeep 的 Config 全部是 volatile 字段，设置页通过 `ctx.configForms.get('enkeep')` 读写；client 用 `window.__ModuleLoader__.load({ id, factory(require) })` + React `require('react')`；样式用幂等 `<style>` + disposer | `dsh-enkeep/index.js:29-58`、`client.js:20-33`、多处 `installXStyle` |
+| F9 | enkeep 现有 composer dock 行、快速提示词、常用词按钮均用 `onMouseDown={e => e.preventDefault()}` 保持输入焦点 | `dsh-enkeep/client.js:2816`、`2933`、`2649` |
+| F10 | 官方 UI 插件文档推荐 `conversation.composer.dock` 作为输入框附近带分配空间的槽位；要求 React 从浏览器模块表取、资源在 `apply` 内用 `ctx.effect` 注册并返回清理函数 | `~/.dsh/skills/dsh-doc/references/ui-plugin.md:3-13` |
+
+### 未决事实（Step 0 探针解决）
+
+- **U1**：`conversation.composer.dock` 的 factory 是否还能收到父级 `conversation.composer.bar` inject 的 `keyboard` / `hooks.busyEnter`？源码只确认标准注入 4 项（F5），父级 inject 是否合并给 children **未验证**。
+- **U2**：运行态（`running` / `steeringAvailable`）从哪个 prop 读取最可靠（候选：`useSessionStatus`、`useSessions` 派生）？未验证。
+
+---
+
+## 2. 总体设计
+
+### 2.1 目标
+
+在输入框下方 enkeep 已有的 composer dock 行内，增加两个可见按钮：
+
+- **[排队发送]** → 以 `queue` 模式提交当前草稿；
+- **[插话发送]** → 以 `steer` 模式提交当前草稿。
+
+两者不改变官方「繁忙时的发送行为」设置；官方主按钮、Enter、Ctrl/Cmd+Enter 行为全部保持原样。按钮仅在适度条件下可用（见 2.3）。
+
+**快捷键决策（已定）**：用户指定默认回车 = 插话，故「繁忙时的发送行为」固定设为 `steer`，于是：
+
+| 操作 | 模式 | 依据 |
+|---|---|---|
+| Enter / 主按钮 | 插话（steer） | `client.js:18246` + `15961-15965` |
+| **Ctrl/Cmd + Enter** | **排队（queue）** | 同上，官方唯一的"互补提交"加速键 |
+| Shift + Enter | 换行（已占用，不改） | `client.js:18237` |
+| Alt+Enter / Ctrl+Shift+Enter | 官方不识别为提交 | `client.js:18236` |
+
+两个按钮的 `title` / `aria-label` 直接标出对应快捷键（「插话发送 Enter」「排队发送 Ctrl/Cmd+Enter」），给键盘用户一条与按钮等效的路径；按钮自身仍走 2.4 的显式 mode 提交，不依赖快捷键。
+
+**调查补充 ① —— 为什么不是别的键**：官方 Enter 命令（`client.js:18235-18247`）逐条判定：`altKey` / `AltGraph` / `ctrl+meta` / `shift+(ctrl|meta)` 一律放行给浏览器；`shiftKey` 交给换行；仅 `ctrlKey` 或 `metaKey` **单独**按下才把 `accelerated=true` 传给 submit。因此 Ctrl/Cmd+Enter 是**唯一**被官方识别的"互补提交"键，Alt+Enter、Ctrl+Shift+Enter、Ctrl+Cmd+Enter 都不触发提交。
+
+**调查补充 ② —— 为什么不注册新快捷键**：本机确有 `@deepseek-ai/dsh-client-shortcuts` 提供 `ctx.shortcuts.register()` / `registerFixed()`（`lib/types/client/index.d.ts:31-32`、`types.d.ts:89-144`），但 `ShortcutCommand.resolve(context)` 只能拿到 DOM 区域（`page`/`editable`/`terminal`）和目标元素，**拿不到某个 session 的 composer shell**，无法可靠地"以 queue 模式提交当前草稿"；要做到得让 enkeep 额外 inject shortcuts 并自行维护 session→shell 映射，复杂度高、收益为零。**结论：不注册新快捷键，沿用官方 Ctrl/Cmd+Enter。**
+
+**调查补充 ③ —— 按钮比快捷键更可靠**：`canSteerQueue` 为真（队列里有消息）时，加速键被官方截获为 `keyboard.steerQueue()`（§2.4），此刻 Ctrl/Cmd+Enter **不再等于"排队当前草稿"**；而路径 A 按钮走显式 `submit('queue')`，不受截获影响。这正是做按钮的核心价值——按钮是快捷键在边界场景下的可靠替代，不是简单重复。
+
+### 2.2 落点选择
+
+**推荐**：把两个按钮**合并进现有 `ComposerDock` 组件**（`client.js:2890-2940` 一带），作为同一行右端的两个小按钮，而不是新注册一个 slot 条目。
+
+理由：
+
+- 已有 dock 行、CSS 宽度对齐、`form` 注入、disposer 都在，复用可避免重复样式和第二个 slot id 冲突；
+- 官方 dock 是 additive list，新增条目会多占一行，视觉更拥挤。
+
+若 Step 0 探针发现现有组件结构不便插入，备选为注册新条目 `id: 'enkeep-send-mode'`、`order: 0`（排在现有 `enkeep-composer-dock` 的 `order:-1` 之后）。
+
+### 2.3 按钮状态规则（与官方一致）
+
+| 条件 | 两个按钮 | 依据 |
+|---|---|---|
+| 草稿为空 / 会话不可用 / 上传中 / 机器忙 | 都禁用 | 对齐官方 `primaryDisabled`（`client.js:18949`） |
+| 未在运行 或 会话不支持 steer | 插话按钮禁用；排队按钮按普通规则 | F2、F7 |
+| 运行中且支持 steer | 两个都可用；当前配置对应的那个高亮 | F1、F2、F8 |
+| **有排队消息（`canSteerQueue` 为真）** | 路径 A：按正常规则；**路径 B：两个按钮都禁用**并提示用官方主按钮（见 2.4 审核修正） | `client.js:18362-18365` |
+| 用户点任一按钮 | 用**显式模式**提交，不读写配置 | F4 |
+
+高亮只读 `hooks.busyEnter`（若 U1 不可用则从宿主配置 form 读取同名设置），**不修改**它。
+
+### 2.4 发送实现路径（Step 0 二选一）
+
+| 路径 | 条件 | 做法 | 评价 |
+|---|---|---|---|
+| **A（首选）** | U1 探针确认 `props.keyboard` 可用 | 直接调用 `props.keyboard.submit('queue'/'steer', 'click')` | 与官方主按钮完全同路径，最稳 |
+| **B（备选）** | U1 不可用，但能拿到官方 composer 编辑区 DOM | 派发合成 `keydown` 到 `[data-composer-card] [contenteditable]`，由官方 keymap 走 F7 的互补逻辑。**按钮文案固定（排队/插话），但派发的事件类型必须按当前 `busyEnter` 配置动态映射**（见下方映射表） | 依赖 DOM 与 keymap 细节，较脆弱；需浏览器实测 |
+| **C（兜底，不自动采用）** | A/B 都不可行 | 不实施双按钮，改为设置项 + 快捷键提示文案（零风险降级） | 需用户再次确认 |
+
+**路径 B 的事件映射（审核修正）**：合成事件只能产生 `preferred`（普通 Enter）或 `opposite`（加速 Enter）二者之一，所以两个按钮的**事件类型**必须随配置互换，文案保持不变：
+
+**场景已收敛为 `busyEnter = steer`**（默认插话），故映射固定为：
+
+| 当前 `busyEnter` | [排队发送] 按钮派发 | [插话发送] 按钮派发 |
+|---|---|---|
+| `steer`（本案固定） | 加速 Enter（opposite=queue） | 普通 Enter（preferred=steer） |
+| `queue`（仅兼容，非本案场景） | 普通 Enter（preferred=queue） | 加速 Enter（opposite=steer） |
+
+> 审核发现初稿写成"文案按配置动态互换"是错的：文案必须固定，互换的是事件类型，否则用户看到的标签与实际模式会相反。
+
+**路径 B 的硬限制（二次审核补）**：官方 keymap 在 `accelerated && canSteerQueue`（队列里已有消息）时**直接调用 `keyboard.steerQueue()` 并 return**（`client.js:18362-18365`），不会走到 `resolveSubmitMode`。因此上表在"有排队消息"时失效——若此时点"排队发送"且配置为 `steer`，会错误地触发「插话发送全部排队消息」。处理：**路径 B 必须在 `canSteerQueue` 为真时禁用两个按钮**（或引导用户用官方主按钮），不能偷偷退化。路径 A 不受影响，因为它直接传显式 mode。
+
+**禁止**：直接改宿主 `lib/client.js`；绕过 draft/附件流程调用 session append API。
+
+### 2.5 阶段4审查修正 —— 「keyboard 不可达」改用会话服务拿 shell（覆盖 2.4 路径 A）
+
+阶段4逐行审查（读官方 slot 渲染链）发现并实证：**`props.keyboard` / `props.hooks` 在 `conversation.composer.dock` factory 中恒为 undefined**。证据链：
+
+1. `keyboard` 与 `hooks.busyEnter` 是 `conversation.composer.bar` **entry 自己的 inject**（`dsh-client-ui-conversation/lib/client.js:19921-20019`）。
+2. `InputBar`（bar entry 组件）渲染子槽时传空 owner props：`renderSlot("conversation.composer.dock", {})`（同文件 `:19164`）。
+3. 渲染器 props 组装为 `{...kit, ...entryInject, ...slotInject, ...ownerProps}`（`dsh-client-ui-renderer/lib/client.js:784-790`），**父 inject 不向子槽透传**。
+4. enkeep 的 dock entry inject 仅 `() => ({ form })`（`client.js:3489`）。
+
+后果：初版实现 `if (!keyboard) return null`（`client.js:1428`）导致两个按钮**永不渲染**，且因"优雅降级"无报错——功能完全失效，Critical。
+
+**修正后的唯一实现路径（替换 2.4 的路径 A）**：走官方会话服务拿 shell。证据：
+
+- 官方 `queueDockEntry` 用 `ctx.inject(['conversation','sessions','uiConversation'])`，在 slot `inject(sessionId)` 中 `ctx.sessions.scope(sessionId).get('conversation')` 拿到会话级 conversation 服务（`lib/client.js:17196-17224`）。
+- `conversation.input.for(actx)` 返回该会话的 shell（`:15739-15745`），shell 有 `submit(mode, source)`（`:15164`），**与官方主按钮同一 API**，接受显式 `queue`/`steer`。
+- `conversation` 是 Cordis client ctx 已注册服务名（`:4643 super(ctx,"conversation")`），enkeep 的 client 模块可 `ctx.inject(['conversation','sessions'])` 获取。
+
+**做法**：
+1. enkeep client 模块 `inject` 数组新增 `conversation`、`sessions`（与 `slots`、`configForms` 并列）。
+2. composer.dock 的 entry `inject(sessionId)` 改为解析 shell 并作为 prop 暴露：`const actx = ctx.sessions.scope(sessionId); const conv = actx?.get('conversation'); const shell = conv?.input?.for(actx); return { form, shell }`。取不到时 `shell` 为 undefined，按钮降级不渲染（与旧降级一致，但本次有源码保证可达）。
+3. `ComposerDock` 增加 `shell` prop 并转发给 `SendModeButtons`；`SendModeButtons` 用 `shell.submit(mode, 'click')` 提交，**不再依赖 `props.keyboard`、`props.hooks`**。
+4. 高亮 `current`：改用 `conversation.input.for(actx)` 所在会话的 `busyEnter` 不可从 shell 直接读，故**取消只读高亮**（删除 `hooks.busyEnter.getSnapshot()` 读取与 `aria-pressed` 高亮逻辑）——高亮属增强项，取消不影响 queue/steer 核心功能，避免为拿一个展示值扩大改动面。
+5. 移除工厂转发中无用的 `keyboard` / `hooks` props。
+6. 按钮守卫改为：草稿为空 / phase 非 plain / 会话不可用 → 禁用；非运行态插话按钮禁用（running 仍由 `useSessionStatus` 标准 hook 提供，已确认 `sessionStatus` 是 root 标准 hook，`client-ui-session/lib/client.js:1104-1108`，可达）。
+
+**为何不走路径 B**：用户已要求"快捷键先放一放"；路径 B 依赖合成 keydown + keymap + `canSteerQueue` 边界，脆弱且与用户意图冲突。会话服务路径是官方 queue dock 同款公开 API，最稳且不碰快捷键。
+
+---
+
+## 3. 分步实施、验收与成功标准
+
+### Step 0 · 只读探针（不写任何文件）
+
+**内容**
+1. 用**源码静态审查**（本会话已执行）替代运行时探针：追 `conversation.composer.dock` 的 props 组装链，确认 U1（`keyboard`/`hooks` 不可达）与 U2（`useSessionStatus` 可达），并找到替代路径（§2.5 会话服务 shell）。
+2. 记录探针结论：走 §2.5 会话服务路径（经源码实证可达）。
+
+**技术/方法**：只读源码检查 + 调用链推演；不改配置、不改代码。原运行时探针（浏览器控制台 `Object.keys(props)`）作为**可选补充**，不作为准入前置——因为源码证据链已足以判定，且浏览器交互需用户参与（属其手动验证范畴，见 Step 4）。
+
+**验收**
+- 得到明确结论：`keyboard`/`hooks` 属 bar entry 私有 inject 不向子槽透传（已列证据链）；`sessionStatus` 是 root 标准 hook 可达。
+- 找到并实证可达的替代提交路径（§2.5），写明理由。
+
+**成功标准**：U1、U2 不再是未决；选定路径有源码证据支撑。若既无 `keyboard` 也无会话服务路径，才降级 C 并收口（本案已找到会话服务路径，不降级）。
+
+---
+
+### Step 1 · 功能开关配置（Host + patch）
+
+**内容**
+1. `index.js` 的 `Config` 新增 `showSendModeButtons: Schema.boolean().default(true).volatile()`，并加入 `loader/volatile-update` 日志（与现有字段同风格）。
+2. `cordis.patch.yml` 的 `enkeep.config` 增加 `showSendModeButtons: true`。
+3. `client.js` 的 EnkeepSettings（`:3026` 一带）新增一个 checkbox「显示双发送按钮」，走 `form.set('showSendModeButtons', ...)`。
+4. 使用说明写入 `README.md`（可选，但建议）。
+
+**技术**：Schemastery volatile 字段；Client configForms；与现有 `showCommonWords` 开关同构。
+
+**验收**
+- Host 启动日志能看到新字段；设置页 checkbox 可勾选/取消并即时生效（无需重启宿主）。
+- 关闭开关后按钮消失，重新打开后恢复；刷新页面后状态保持（Host 配置为准）。
+- `cordis.patch.yml` 只加一个键，未改动其它键（patch 是整行替换，重述了原有全部键）。
+
+**成功标准**：开关可双向切换、即时生效、可回退；无新增非 volatile 配置。
+
+---
+
+### Step 2 · 双按钮组件与发送路径
+
+**内容**
+
+在 `ComposerDock` 组件内新增两个按钮（或按 2.2 备选注册独立条目）：
+
+1. 状态读取：`useInput` 拿 draft / phase / attachmentIds；`useSessionStatus` 派生 running（标准 hook，可达）。取消 busyEnter 高亮读取（见 §2.5 第4点）。
+2. 点击处理：
+   - 唯一路径（§2.5）：`shell.submit('queue', 'click')` / `shell.submit('steer', 'click')`；shell 由 dock entry 的 `inject(sessionId)` 经 `ctx.sessions.scope(sessionId).get('conversation').input.for(actx)` 解析并作为 prop 传入。路径 B（合成 keydown）不再采用。
+3. 交互细节：`onMouseDown={e => e.preventDefault()}` 保持输入焦点（F9）；按钮带 `type="button"`、`data-enkeep-send-mode` 标记、`aria-label`；禁用态用原生 `disabled`。
+4. 不改官方设置、不改草稿内容、不触发额外副作用。
+5. 若走 2.2 备选（注册独立 slot 条目）：必须在 `ctx.effect` 内注册并返回 `stopDock` disposer，与现有 `enkeep: composer dock` effect 同构，避免 HMR 重复注册。
+
+**技术**：React（浏览器模块表）、官方会话服务 shell 显式 mode 提交、Cordis `ctx.inject(['conversation','sessions'])`；全部逻辑在组件内，无模块顶层副作用。
+
+**文案语言（审核补）**：官方 UI 插件规范要求可见文案走 Client locale（`ui-plugin.md:12`），但 enkeep 现有所有 UI 文案均为中文硬编码。本方案**沿用 enkeep 现有硬编码中文风格**以保持模块内一致性，不单独为两个按钮引入 locale 资源；若后续 enkeep 整体接入 locale，这两个按钮文案一并迁移。此为有意决策，不是遗漏。
+
+**验收**
+- 非运行态：两个按钮都表现为 queue，插话按钮禁用。
+- 运行态且支持 steer：点排队按钮 → 消息以 queue 进入队列；点插话按钮 → 消息以 steer 立即注入当前 turn。
+- 点击后草稿被清空、附件随消息提交（与官方主按钮行为一致）。
+- 官方主按钮、Enter、Ctrl/Cmd+Enter 行为不变；设置页值不被按钮修改。
+- 连续快速点击不会重复提交（按钮在 `submitting`/`adjudicating` 阶段禁用）。
+
+**成功标准**：两个按钮分别产生正确的 queue / steer 结果，且对官方行为零回归。
+
+---
+
+### Step 3 · 样式与主题
+
+**内容**
+
+1. 新增 `installSendModeStyle()`：幂等插入 `<style data-plugin="dsh-enkeep" data-plugin-css="enkeep-send-mode">`，用 `--dsw-alias-*` / `--dsh-*` 主题变量，作用域限定 `[data-enkeep-send-mode]`。
+2. 沿用现有 composer dock 行宽对齐（`--dsh-composer-card-max-width`、`--dsh-composer-dock-inset`），不新增固定像素宽度。
+3. 注册进 `ctx.effect`，返回 disposer 移除 style；组件卸载后无残留 DOM。
+
+**技术**：与现有 `installCurrentStyle` / `installWordsStyle` 同模式；不读取其它插件的 DOM/样式。
+
+**验收**
+- 亮/暗主题下按钮颜色、边框、hover 态与原生按钮一致。
+- 宽屏/窄屏、侧栏展开/收起时按钮不溢出、不遮挡官方 stats 行。
+- HMR 卸载/重新组合后 `<style>` 无重复、无残留。
+
+**成功标准**：视觉与布局无回归；dispose 可验证。
+
+---
+
+### Step 4 · 浏览器实测与回归
+
+**内容**
+
+1. 前端刷新（client.js 改动**刷新页面即可**，不重启宿主；若改了 Config/patch 则需要重新组合插件或重启宿主 —— **这两者都必须由用户显式确认后执行，助手不得自动执行**，遵守既有红线"安装后不要自动重启，要等待我来"）。
+2. 覆盖用例：
+   - 空闲会话：两个按钮状态、点击结果；
+   - 运行中会话：分别点击两个按钮，观察 dispatch/队列与 steer 效果；
+   - 有附件/上传中：按钮禁用；
+   - 设置开关关闭/打开；
+   - 官方主按钮 + Enter + Ctrl/Cmd+Enter 各一次；
+   - 与 enkeep 现有 quick prompts / 常用词按钮同排共存。
+3. 检查浏览器控制台无报错、无重复 slot 注册告警。
+
+**验收**：逐用例记录实际现象；与官方行为对照。
+
+**成功标准**：所有用例通过，控制台干净；未验证项必须显式列出，不得默认通过。
+
+---
+
+### Step 5 · 全面检查与收口
+
+**内容**
+
+1. 改动范围核对：`git status` / `git diff --stat` 只含 plan 允许的文件。
+2. 逐行复查：漏项、误改、误删、重复、多余、逻辑问题（含 Step 0 选定路径的正确性）。
+3. 给出显式审核结论（通过 / 不通过 / 修复后通过 + 理由 + 未决项 + 未覆盖范围）。
+4. 确认未提交、未推送、未打包安装、未重启。
+
+**验收**：审核结论明确；工作树只有预期改动。
+
+**成功标准**：D1–D7（改动本身核查）全部核实通过，无未解决的 Critical/Important。
+
+---
+
+## 4. 功能与技术汇总
+
+| 项 | 内容 |
+|---|---|
+| 功能 | 输入框处两个可见发送按钮：排队发送 / 插话发送；可按开关隐藏；官方设置与快捷键不变 |
+| 技术 | Schemastery volatile Config；Client `window.__ModuleLoader__` + React；`conversation.composer.dock` additive slot；`ctx.inject(['conversation','sessions'])` → `ctx.sessions.scope(id).get('conversation').input.for(actx).submit(mode, 'click')`（§2.5，官方 queue dock 同款 API）；幂等 style + disposer；`onMouseDown.preventDefault()` 保焦点 |
+| 不采用 | 改宿主源码；`inputActions.submit()`（只能 queue）；绕过 draft 直接 append |
+| 依赖 | 仅现有 enkeep bundle 与官方已挂载服务；无新 npm 依赖 |
+
+---
+
+## 5. 风险与未决项
+
+| 项 | 说明 | 处理 |
+|---|---|---|
+| ~~U1：`keyboard` prop 是否可达~~ | 已实证**不可达**：属 bar entry 私有 inject 不向子槽透传（§2.5 证据链） | 已改走会话服务 shell（§2.5），不再依赖 keyboard |
+| ~~U2：running 状态来源~~ | 已实证：`sessionStatus` 是 root 标准 hook，`useSessionStatus` 可达（§2.5 第6点） | 已定，用 `useSessionStatus` 派生 running |
+| ~~路径 B 脆弱性~~ | 合成事件路径不再采用 | 已删除 |
+| `canSteerQueue` 边界 | 队列有消息时加速键被 `steerQueue()` 截获 | §2.5 路径调显式 `submit(mode)`，不经 keymap，不受截获影响；按钮无此边界问题 |
+| 快捷键占用 | Shift+Enter 是换行、Alt/Ctrl+Shift 不识别 | 已定：排队用 Ctrl/Cmd+Enter（官方唯一互补提交键），不新造键 |
+| HMR 安全 | 新增 slot 条目/style 必须随 fiber dispose 清理 | Step 3 验收 |
+| 术语"判断" | ~~本机无此模式名~~ | **已由用户确认：就是指这两种方式，固定按 queue/steer 做两个按钮，不再追问** |
+
+---
+
+## 6. 成功标准（整体）
+
+1. 两个按钮能让用户**不改设置**就分别使用 queue 与 steer。
+2. 官方主按钮、Enter、Ctrl/Cmd+Enter、设置页行为**零回归**。
+3. enkeep 现有 UI（dock 行、快捷提示词、常用词、活动条、设置页）**零回归**。
+4. 全部改动可开关、可卸载、可回退；无宿主源码改动。
+5. 全量实测逐项有显式结论；未验证项如实声明。
+
+---
+
+## 7. 明确不做
+
+- 不规划时间。
+- 不在本方案中改任何代码、配置、profile。
+- 不提交、推送、打包、安装、重启。
+- 不改 `dsh-assistant`、不改 DSH 宿主、不改其它插件。
+- 不把"判断"当作模式名写进代码或文案；按钮文案只用官方的「排队发送」「插话发送」。

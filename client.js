@@ -372,6 +372,14 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
       '[data-enkeep-quick-item]:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
       '[data-enkeep-quick-item]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
+      // Explicit queue/steer send-mode buttons (right of the quick row).
+      '[data-enkeep-send-modes]{display:flex;align-items:center;gap:4px;flex:0 0 auto;}',
+      '[data-enkeep-send-mode]{flex:0 0 auto;padding:3px 9px;font-size:12px;line-height:18px;',
+      'border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);',
+      'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
+      '[data-enkeep-send-mode]:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
+      '[data-enkeep-send-mode]:disabled{opacity:0.45;cursor:default;}',
+      '[data-enkeep-send-mode]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
       // Composer card corner: the native card is --dsw-radius-panel (28px), which is
       // very round. Soften it to --dsw-radius-lg (16px) to match the small-radius
       // language of our chips. Use the stable data-composer-card hook (no hash) and
@@ -1405,20 +1413,59 @@ window.__ModuleLoader__.load({
           : h('div', { 'data-enkeep-dispatch-empty': true }, '当前对话暂无外派')))
     }
 
+    /**
+     * SendModeButtons — explicit queue / steer submit buttons on the composer dock.
+     *
+     * Uses the session's shell `submit(mode, source)` — the same shell object the
+     * native Send button drives through the bar's keyboard face (both resolve via
+     * InputHub.shellFor(binding)). The shell is obtained from the public session
+     * service in the dock entry's inject (conversation.input.for(actx)), NOT from
+     * the bar's private `keyboard` inject, which is never handed across a slot /
+     * plugin boundary. Each button submits the current draft with a fixed mode
+     * without touching the host's "busy Enter" setting. Renders nothing when the
+     * shell cannot be resolved (graceful degradation, no fallback to the
+     * queue-only inputActions.submit()).
+     */
+    function SendModeButtons({ shell, useInput, useSessionStatus, sessionId }) {
+      if (!shell || typeof shell.submit !== 'function') return null
+      const input = typeof useInput === 'function' ? useInput((s) => s) : undefined
+      const statuses = typeof useSessionStatus === 'function' ? useSessionStatus((s) => s) : undefined
+      const st = statuses && typeof statuses.get === 'function' && sessionId !== void 0 ? statuses.get(sessionId) : undefined
+      const running = !!(st && st.running === true)
+      const draft = input && typeof input.draft === 'string' ? input.draft : ''
+      const phase = input ? input.phase : 'plain'
+      const attachments = input && Array.isArray(input.attachmentIds) ? input.attachmentIds.length : 0
+      const hasContent = draft.trim() !== '' || attachments > 0
+      const canSubmit = hasContent && phase === 'plain'
+      const button = (mode, label) => h('button', {
+        type: 'button', 'data-enkeep-send-mode': mode,
+        title: label,
+        disabled: !canSubmit || (mode === 'steer' && !running),
+        onMouseDown: (e) => e.preventDefault(),
+        onClick: () => shell.submit(mode, 'click'),
+      }, label)
+      return h('div', { 'data-enkeep-send-modes': true, role: 'group', 'aria-label': '发送方式' },
+        [button('queue', '排队发送'), button('steer', '插话发送')])
+    }
+
     // Above-composer dock: current-session plain label (left) + high-frequency
     // prompt buttons (right, same row). `useSessions`/`sessionId`/`useInput`/
     // `inputActions` are standard props auto-injected into session-scope slots.
     // `form` is supplied via inject so the quick row can read quickPromptCount.
-    function ComposerDock({ form, useSessions, sessionId, useInput, inputActions }) {
+    function ComposerDock({ form, useSessions, sessionId, useInput, inputActions, shell, useSessionStatus }) {
       const [, force] = React.useState(0)
       React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
       // The current-session label now lives in the conversation header only;
       // this dock keeps just the quick-prompt row. useSessions/sessionId are
       // still forwarded to QuickPrompts.
-      const showWords = (form.getSnapshot().value || {}).showCommonWords !== false
+      const v = form.getSnapshot().value || {}
+      const showWords = v.showCommonWords !== false
+      const showSendMode = v.showSendModeButtons !== false
       const quick = showWords ? h(QuickPrompts, { form, useInput, inputActions, useSessions, sessionId }) : null
-      if (!quick) return null
-      return h('div', { 'data-enkeep-composer-current': true }, quick)
+      const sendModes = showSendMode ? h(SendModeButtons, { shell, useInput, useSessionStatus, sessionId }) : null
+      if (!quick && !sendModes) return null
+      // Two separate children (not an array) so React never warns about missing keys.
+      return h('div', { 'data-enkeep-composer-current': true }, quick, sendModes)
     }
 
     // --- Activity bar: always-on floating strip of active sessions -----------
@@ -3029,6 +3076,7 @@ window.__ModuleLoader__.load({
       const value = form.getSnapshot().value || {}
       const show = value.showLauncher !== false
       const showWords = value.showCommonWords !== false
+      const showSendMode = value.showSendModeButtons !== false
       const wide = value.chatWidth === 'wide'
       const hoursRaw = Number(value.activityWindowHours)
       const hours = Number.isFinite(hoursRaw) && hoursRaw >= 1 ? hoursRaw : 24
@@ -3103,6 +3151,9 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showWords, onChange: (e) => set('showCommonWords', e.target.checked) }),
             h('span', null, '显示常用词按钮（输入框右侧）')),
+          h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('input', { type: 'checkbox', checked: showSendMode, onChange: (e) => set('showSendModeButtons', e.target.checked) }),
+            h('span', null, '显示排队发送 / 插话发送双按钮（输入框下方）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '高频提示词数量（1~12）'),
             h('input', {
@@ -3145,7 +3196,7 @@ window.__ModuleLoader__.load({
     return {
       // Service names taken from the client context (not package names — those
       // belong in dsh.client.inject). 'layout' is acquired lazily via ctx.inject.
-      inject: ['slots', 'configForms'],
+      inject: ['slots', 'configForms', 'conversation', 'sessions'],
       apply(ctx) {
         const form = ctx.configForms.get(NAMESPACE)
 
@@ -3433,13 +3484,29 @@ window.__ModuleLoader__.load({
             name: 'conversation.composer.dock',
             id: 'enkeep-composer-dock',
             order: -1,
-            inject: () => ({ form }),
+            // The shell is the same object the native Send button drives, resolved
+            // through the public session service (official queue dock uses the same
+            // pattern). The bar's `keyboard` inject is package-internal and is never
+            // handed to child slots, so it cannot be used here.
+            inject: (sessionId) => {
+              let shell
+              try {
+                const actx = ctx.sessions.scope(sessionId)
+                const conv = actx && actx.get('conversation')
+                shell = conv && conv.input && conv.input.for(actx)
+              } catch (e) {
+                shell = undefined
+              }
+              return { form, shell }
+            },
           }, (props) => h(ComposerDock, {
             form: props.form,
             useSessions: props.useSessions,
             sessionId: props.sessionId,
             useInput: props.useInput,
             inputActions: props.inputActions,
+            shell: props.shell,
+            useSessionStatus: props.useSessionStatus,
           })))
           return () => { stopDock(); stopStyle() }
         }, 'enkeep: composer dock')

@@ -7,3 +7,4 @@
         activityWindowHours: 24
         showCommonWords: true
         quickPromptCount: 6
+        showSendModeButtons: true
