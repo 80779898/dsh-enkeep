@@ -372,12 +372,20 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
       '[data-enkeep-quick-item]:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
       '[data-enkeep-quick-item]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
-      // Alternate send button (beside the native Send button, in input.right).
-      '[data-enkeep-send-mode]{flex:0 0 auto;padding:3px 9px;font-size:12px;line-height:18px;',
-      'border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);',
-      'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
-      '[data-enkeep-send-mode]:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
-      '[data-enkeep-send-mode]:disabled{opacity:0.45;cursor:default;}',
+      // Alternate send button: absolute-positioned against the composer row
+      // (container-type:inline-size establishes the containing block), sitting
+      // flush to the LEFT of the native primary send button. Style mirrors the
+      // native .primary: 34px blue circle, white icon, translateY(-2px).
+      // right offset = row padding-right(8) + primary width(34) + gap(6) = 48px.
+      '[data-enkeep-send-mode]{position:absolute;right:48px;bottom:6px;z-index:2;',
+      'width:34px;height:34px;padding:0;border:none;border-radius:999px;',
+      'display:grid;place-items:center;cursor:pointer;transform:translateY(-2px);',
+      'background:var(--dsw-alias-button-info-fill);color:#fff;}',
+      // When the native stop button appears (running + continuable subagent),
+      // shift one more slot left (stop width 34 + gap 12) to avoid overlapping it.
+      '[data-enkeep-send-mode][data-enkeep-send-shift="1"]{right:94px;}',
+      '[data-enkeep-send-mode]:hover:not(:disabled){background:var(--dsw-alias-button-info-hover);}',
+      '[data-enkeep-send-mode]:disabled{opacity:.4;cursor:default;}',
       '[data-enkeep-send-mode]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
       // Composer card corner: the native card is --dsw-radius-panel (28px), which is
       // very round. Soften it to --dsw-radius-lg (16px) to match the small-radius
@@ -1439,6 +1447,12 @@ window.__ModuleLoader__.load({
       const session = typeof useSession === 'function' ? useSession((s) => s) : undefined
       const subagent = session ? session.subagent : undefined
       const steeringAvailable = subagent == null || (subagent.address && subagent.address.mode === 'continuable')
+      // The native stop button's gate is `interruptible = running && continuable`
+      // (official :18950/:19089), where continuable = subagent?.address.mode ===
+      // "continuable" (:18818) — FALSE for the primary session (subagent === null).
+      // Keep it distinct from steeringAvailable: using the latter here would
+      // wrongly shift the button left in the primary session while running.
+      const continuable = !!(subagent && subagent.address && subagent.address.mode === 'continuable')
       const draft = input && typeof input.draft === 'string' ? input.draft : ''
       const phase = input ? input.phase : 'plain'
       const attachments = input && Array.isArray(input.attachmentIds) ? input.attachmentIds.length : 0
@@ -1446,13 +1460,21 @@ window.__ModuleLoader__.load({
       // Steer needs a running turn AND a steer-capable session (official
       // resolveSubmitMode forces queue otherwise), so disable it when either fails.
       const disabled = !hasContent || phase !== 'plain' || (mode === 'steer' && (!running || !steeringAvailable))
+      // Icon mirrors the native primary button's inline SVG (16x16, currentColor).
+      // queue = stacked rows (join the queue); steer = bolt (cut into the turn).
+      const icon = mode === 'steer'
+        ? h('svg', { viewBox: '0 0 16 16', width: '16', height: '16', 'aria-hidden': true },
+          h('path', { d: 'M9 1 3 9h4l-1 6 7-9H9l1-5z', fill: 'currentColor' }))
+        : h('svg', { viewBox: '0 0 16 16', width: '16', height: '16', 'aria-hidden': true },
+          h('path', { d: 'M2 3h12v2H2zm0 4h12v2H2zm0 4h8v2H2z', fill: 'currentColor' }))
       return h('button', {
         type: 'button', 'data-enkeep-send-mode': mode,
-        title: label,
+        'data-enkeep-send-shift': running && continuable ? '1' : '0',
+        title: label, 'aria-label': label,
         disabled,
         onMouseDown: (e) => e.preventDefault(),
         onClick: () => shell.submit(mode, 'click'),
-      }, label)
+      }, icon)
     }
 
     /** Slot wrapper: subscribes to the official settings form so the button's

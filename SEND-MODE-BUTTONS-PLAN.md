@@ -221,6 +221,37 @@ R1/R2 为本次修复范围（局部实现，不扩大）；R3 判定为无需�
 
 ---
 
+### 2.8 用户三次修订 —— 按钮贴着原生发送按钮、仿照其样式
+
+**用户新需求（原话要点）**：按钮要贴着默认发送按钮；仿照默认发送按钮写一个；现在两个按钮之间隔着 model selector。
+
+**问题证据**：`InputBar` DOM（`lib/client.js:19074-19131`）——
+- `.trailing`（flex, gap:12px）含：`.standardControls` → `[input.right slot][input.model slot]`、`.activity`、stop 按钮、primary 发送按钮（`.primary`）。
+- 我的按钮在 `input.right`，model selector 在 `input.model`，二者是 `.standardControls` 的直接 flex 子项（slot wrapper `display:contents`，renderer `:1116`），所以中间隔着 model selector。
+- primary 在 `.trailing` 更后面，**跨 DOM 层级**，`order` 无法跨越 `.standardControls` 边界。
+
+**方案**：保留按钮渲染在 `input.right`（session props 可达），但用 CSS `position:absolute` 把它定位到 composer row 右下角、紧贴 primary 左侧；样式仿照 `.primary`：
+- 蓝圆按钮：`width:34px;height:34px;border-radius:999px;background:var(--dsw-alias-button-info-fill);color:#fff;transform:translateY(-2px)`，hover 用 `--dsw-alias-button-info-hover`，disabled `opacity:.4`。
+- 改用图标（inline SVG，16x16，viewBox 0 0 16 16，fill=currentColor），仿原生按钮；用 `title` 承载「插话发送」/「排队发送」文案。
+- 定位：相对 `.row`（`container-type:inline-size` 建立 containing block，`:18703` CSS）。primary 距 row 右边缘约 8px（row padding-right）+ 34px（自身宽），留 6px 间隙 → `right:48px`；当官方 stop 按钮出现时（其宽 34px + gap 12px）左移 → `right:94px`；垂直用 `bottom:6px` 配合 `translateY(-2px)` 与 primary 对齐。
+- 仅用主题变量与相对定位，不引入固定像素宽度写入 DOM。
+
+**落点不变**：仍注册在 `conversation.input.right`（order 31，list slot，session props 齐全）。CSS 只改视觉位置。
+
+**验收**：按钮视觉紧贴 primary 左侧、中间无 model selector；蓝圆图标样式与 primary 一致；点击仍提交互补 mode；model selector 位置不受影响；开关/禁用态沿用。
+
+**风险与降级**：绝对定位偏移量依赖官方 row padding(8px)/primary 宽(34px)/gap(12px)，若官方改这些值需同步；相对 `.row` 定位稳定（container-type 建立 containing block）。
+
+### 2.9 code-review 修复 —— shift 触发条件
+
+§2.8 实施后 code-review 发现 Important：`data-enkeep-send-shift` 原用 `running && steeringAvailable` 判断，但 stop 按钮的实际渲染条件是官方 `interruptible = running && continuable`（`:18950`/`:19089`），其中 `continuable = subagent?.address.mode === "continuable"`（`:18818`）——主会话 `subagent=null` 时 `continuable=false`，即**主会话不渲染 stop 按钮**。用 `steeringAvailable` 会让主会话运行态错误左移到 `right:94px`，破坏"贴着 primary"的核心需求。
+
+**修复**：新增 `continuable = !!(subagent && subagent.address && subagent.address.mode === 'continuable')`（对齐官方取值），shift 改用 `running && continuable`。`steeringAvailable` 仅保留用于 steer 禁用判断，职责分离。
+
+**验收**：主会话运行态 → shift=0 → `right:48px` 贴 primary；subagent continuable 运行态 → shift=1 → `right:94px` 贴 stop；非 continuable → shift=0。文档 §2.8 的参照/偏移同步修正。
+
+---
+
 ### Step 1 · 功能开关配置（Host + patch）
 
 **内容**
