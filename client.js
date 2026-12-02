@@ -123,8 +123,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-activity-bar][data-dragging]{cursor:grabbing;',
       'box-shadow:0 10px 32px rgba(0,0,0,.42);transition:none;}',
       '[data-enkeep-activity-head] strong{font-weight:600;}',
-      // 上下分栏：上区列表容器与下区列表容器各自独立滚动；公共拖拽头不随滚动移动。
-      '[data-enkeep-activity-list]{max-height:264px;overflow-y:auto;overscroll-behavior:contain;}',
+      // 上下分栏：公共拖拽头不随列表移动。
+      // 上区列表**不滚动**：设置多少条就显示多少条（置顶全部 + 普通 N 条），
+      // 由浮动框自然撑开高度；内部不出现滚动条。
+      '[data-enkeep-activity-list]{overflow:visible;}',
       // 下区面板（当前对话的外派对话）：视觉沿用活动区变量，选择器与上区完全隔离。
       '[data-enkeep-dispatch-panel]{display:flex;flex-direction:column;',
       'border-top:1px solid var(--dsw-alias-border-l3);padding-top:6px;margin-top:2px;}',
@@ -772,7 +774,8 @@ window.__ModuleLoader__.load({
     // --- Activity selection (pure) -------------------------------------------
     // 三类命中任一即入选：N 小时内更新 / 运行中 / 未读完成(completionUnread)。
     // 排除 blank、subagent 子行、归档会话。返回按 id 字典序排列的有限列表（顺序恒定）。
-    // 会话列表最多显示的会话数：默认 20，可被设置页 activityItemLimit 覆盖。
+    // 普通会话列表最多显示的条数：默认 20，可被设置页 activityItemLimit 覆盖。
+    // 置顶会话不计入这个名额（置顶全部显示，普通区单独截 N）。
     // 筛选/排序逻辑：活动时间窗入选 + 按 id 字典序（静态） + 置顶优先。
     const DEFAULT_ITEM_LIMIT = 20
     const clampItemLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_ITEM_LIMIT
@@ -810,11 +813,17 @@ window.__ModuleLoader__.load({
       const preset = row && row.projectionValues && row.projectionValues.agentPreset
       return preset === 'dsh-assistant-worker'
     }
-    function selectActivity(sessions, statuses, archivedIds, hours, now, pinnedSet, itemLimit, activeDerived) {
+    // `pinnedList` 是**有序**的置顶数组：[0] = 最近置顶，末尾 = 最早置顶。
+    // 顺序即用户手动置顶的先后意图（togglePin 每次把新置顶插到最前），
+    // 因此置顶区按这个索引排序；普通区仍按 id 字典序（见下方 byIdOrder）。
+    function selectActivity(sessions, statuses, archivedIds, hours, now, pinnedList, itemLimit, activeDerived) {
       const byId = (sessions && sessions.byId) || {}
       const ids = (sessions && sessions.ids) || []
       const archived = archivedIds || new Set()
-      const pinned = pinnedSet || new Set()
+      // 兼容旧调用：传 Set 时退化为无顺序（rank 全部相同），行为回到字典序。
+      const pinnedOrder = Array.isArray(pinnedList) ? pinnedList : []
+      const pinned = Array.isArray(pinnedList) ? new Set(pinnedList) : (pinnedList || new Set())
+      const pinnedRank = new Map(pinnedOrder.map((id, index) => [id, index]))
       const winMs = hours * 3600 * 1000
       // 当前对话：与工作区侧栏高亮同一数据源——mainView 保留引用数 > 0。
       let current = undefined
@@ -876,25 +885,42 @@ window.__ModuleLoader__.load({
           activityCount = n
           countKind = 'subagents'
         }
-        out.push({ id, state, awaiting, current: isCurrent, pinned: isPinned, dispatch, isWorker, activeDerived: hasActiveDerived, derivedCounts: d, activityCount, countKind, label: sessionLabel(row, id), rawTitle, updatedAt: row.updatedAt || 0 })
+        // 置顶顺序索引：[0] 最上。非置顶为 Infinity（只用于置顶区排序，普通区不读）。
+        const rank = isPinned ? pinnedRank.get(id) : undefined
+        out.push({ id, state, awaiting, current: isCurrent, pinned: isPinned, pinnedRank: rank === undefined ? Infinity : rank, dispatch, isWorker, activeDerived: hasActiveDerived, derivedCounts: d, activityCount, countKind, label: sessionLabel(row, id), rawTitle, updatedAt: row.updatedAt || 0 })
       }
-      // 排序分两段：置顶区在前，普通区在后；各自按不可变的 id（session-<uuid>）
-      // 字典序排列 —— 顺序恒定，不随 updatedAt 或活跃派生状态变动（用户偏好：
-      // 浮动对话框的「对话」列表保持静态排序）。
+      // 排序分两段：置顶区在前，普通区在后。
+      //  - 置顶区按用户置顶顺序（pinnedList 索引，最近置顶在最上）——
+      //    这是手动排序意图，只在用户点置顶时变，不随 updatedAt 自动变。
+      //  - 普通区分两步（用户明确规则）：
+      //      1) 先按最后活动时间倒序「选人」，取前 limit 条 —— 保证最近聊过的
+      //         会话不会被 id 字典序挤到名额之外（例如 session-9xxx 永远排在
+      //         session-0xxx 之后而被截断）；
+      //      2) 入选的这 limit 条再按静态 id 字典序「展示」—— 顺序稳定，
+      //         不随 updatedAt 变化跳动。
       // current / activeDerived 只作高亮/徽标/状态显示，不参与排序。
       const byIdOrder = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+      const byPinnedOrder = (a, b) => (a.pinnedRank - b.pinnedRank) || byIdOrder(a, b)
+      const byUpdatedAtDesc = (a, b) => (b.updatedAt - a.updatedAt) || byIdOrder(a, b)
       // per-Tab 截断：先按 dispatch 分成两组，每组各自
-      // "置顶优先 + id 字典序"，再各自截 N —— 合计最多 2N。
-      // 置顶仍计入所在 Tab 的名额；这与旧的"全区合计 N"语义不同。
+      // "置顶优先 + 置顶序/字典序"，再对普通区截 N —— 每组 = 置顶数 + N。
+      // 置顶会话不再占用普通名额：旧的"置顶也计入 N"会把活跃会话挤出列表
+      // （置顶 10 个时第 3 位的活跃会话被截断），这正是要修的缺陷。
       const limit = clampItemLimit(itemLimit)
       const take = (rows) => {
-        const pinnedRows = rows.filter((r) => r.pinned).sort(byIdOrder)
-        const normalRows = rows.filter((r) => !r.pinned).sort(byIdOrder)
-        return pinnedRows.concat(normalRows).slice(0, limit)
+        const pinnedRows = rows.filter((r) => r.pinned).sort(byPinnedOrder)
+        // 先按活动时间选出 limit 条，再按 id 静态排序展示（顺序与截断解耦）。
+        const normalRows = rows.filter((r) => !r.pinned)
+          .sort(byUpdatedAtDesc)
+          .slice(0, limit)
+          .sort(byIdOrder)
+        return pinnedRows.concat(normalRows)
       }
       return {
-        // 上区只留非外派会话（外派一律走下区，置顶/当前例外也一并排除）。
-        conversations: take(out.filter((r) => !r.isWorker)),
+        // 上区只留非外派会话。置顶的外派会话例外放行：dispatch 组要求
+        // `isWorker && !isPinned`，若这里也按 !isWorker 剔除，置顶的 da-worker
+        // 会从上下两区同时消失（既不在上区，也不算 dispatch）。
+        conversations: take(out.filter((r) => !r.isWorker || r.pinned)),
         dispatch: take(out.filter((r) => r.dispatch)),
         // Derived current (retainedBy.mainView > 0) is published for the lower
         // panel's selection reconciliation; the two groups above are untouched.
@@ -1563,6 +1589,13 @@ window.__ModuleLoader__.load({
 
     // Enkeep-private pinned SessionId set (drives activity-bar pinned zone + lock).
     // Independent of the official registry pin set: we only call official pin/unpin.
+    //
+    // Storage role (see STATE-PERSISTENCE-PLAN.md): the authoritative list lives
+    // in $DSH_HOME/dsh-enkeep-state.json via the Host route below. These two
+    // helpers are NOT dead code — they still serve two jobs:
+    //   1. first-frame fallback (render the last-known pins before the fetch lands);
+    //   2. degraded backend when the Host route is missing (403/404/405).
+    // The key is also the one-shot migration source, so do not delete it.
     const ACTIVITY_PINNED_KEY = 'dsh.enkeep.activity.pinned.v1'
     function readPinned() {
       try {
@@ -1574,6 +1607,135 @@ window.__ModuleLoader__.load({
     }
     function writePinned(ids) {
       try { localStorage.setItem(ACTIVITY_PINNED_KEY, JSON.stringify(ids)) } catch (e) { /* ignore */ }
+    }
+
+    // Pinned-state store. The authoritative list now lives in
+    // $DSH_HOME/dsh-enkeep-state.json behind /dsh-enkeep-state/pinned, so it
+    // survives cache clears and is shared across browsers and profiles.
+    // localStorage keeps two jobs: the first-frame fallback (no flash of an
+    // empty pin list) and the degraded backend when the Host route is absent.
+    const PINNED_ROUTE = '/dsh-enkeep-state/pinned'
+    const PINNED_HEADER = { 'x-dsh-enkeep-state': '1' }
+    // One-shot upload marker for the pre-migration localStorage list.
+    const PINNED_MIGRATED_KEY = 'dsh.enkeep.migrated.pinned'
+    // Stable empty array so an absent snapshot never changes identity per render.
+    const EMPTY_PINNED = []
+    function pinnedMigrated() {
+      try { return localStorage.getItem(PINNED_MIGRATED_KEY) === '1' } catch (e) { return false }
+    }
+    function markPinnedMigrated() {
+      try { localStorage.setItem(PINNED_MIGRATED_KEY, '1') } catch (e) { /* ignore */ }
+    }
+    // 403/404/405 mean the Host route does not exist (older build, or webServer
+    // unavailable): a capability gap, so we fall back to localStorage for good.
+    // Anything else (network blip, 5xx) is transient — roll the mutation back and
+    // keep trying the server next time instead of forking the source of truth.
+    function pinnedRouteMissing(error) {
+      const status = error && Number(error.status)
+      return status === 403 || status === 404 || status === 405
+    }
+    function createPinnedStore() {
+      let state = { pinned: readPinned(), degraded: false, ready: false }
+      const listeners = new Set()
+      const getSnapshot = () => state
+      const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
+      const commit = (next) => { state = next; for (const fn of listeners) fn() }
+
+      async function request(init) {
+        const withBody = !!(init && init.body)
+        const res = await fetch(PINNED_ROUTE, {
+          ...init,
+          cache: 'no-store',
+          headers: withBody ? { ...PINNED_HEADER, 'content-type': 'application/json' } : PINNED_HEADER,
+        })
+        if (!res.ok) {
+          const error = new Error('pinned route http ' + res.status)
+          error.status = res.status
+          throw error
+        }
+        const data = await res.json()
+        if (!data || data.ok !== true || !Array.isArray(data.pinned)) {
+          const error = new Error('pinned route bad payload')
+          error.status = res.status
+          throw error
+        }
+        return data.pinned
+      }
+
+      let loading = null
+      function load() {
+        if (loading) return loading
+        loading = (async () => {
+          try {
+            let remote = await request({ method: 'GET' })
+            // One-shot seed: only when the server holds nothing, this browser
+            // still has the pre-migration list, and we never migrated before.
+            const legacy = readPinned()
+            if (remote.length === 0 && legacy.length > 0 && !pinnedMigrated()) {
+              try {
+                remote = await request({ method: 'POST', body: JSON.stringify({ pinned: legacy }) })
+                markPinnedMigrated()
+              } catch (e) {
+                // Server value stands; the migration is retried on a later load.
+              }
+            }
+            commit({ pinned: remote, degraded: false, ready: true })
+          } catch (error) {
+            const degraded = pinnedRouteMissing(error)
+            commit({
+              pinned: degraded ? readPinned() : state.pinned,
+              degraded,
+              ready: true,
+            })
+          } finally {
+            loading = null
+          }
+        })()
+        return loading
+      }
+
+      async function set(pinned) {
+        if (state.degraded) {
+          writePinned(pinned)
+          commit({ pinned, degraded: true, ready: true })
+          return pinned
+        }
+        const previous = state.pinned
+        commit({ pinned, degraded: false, ready: true })   // optimistic
+        try {
+          const saved = await request({ method: 'POST', body: JSON.stringify({ pinned }) })
+          commit({ pinned: saved, degraded: false, ready: true })
+          return saved
+        } catch (error) {
+          commit({ pinned: previous, degraded: false, ready: true })   // rollback
+          if (typeof console !== 'undefined') {
+            console.warn('[enkeep] pinned state write failed, rolled back:', error)
+          }
+          return previous
+        }
+      }
+
+      let started = false
+      const start = () => {
+        if (started || typeof fetch !== 'function' || typeof document === 'undefined') return () => {}
+        started = true
+        load()
+        const onVisible = () => { if (!document.hidden) load() }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          document.removeEventListener('visibilitychange', onVisible)
+          started = false
+        }
+      }
+
+      return { subscribe, getSnapshot, start, load, set }
+    }
+    // Factory-scope singleton: every ActivityBar mount shares one store, so a
+    // remount cannot open a rival copy that overwrites the other's state.
+    let pinnedStoreSingleton = null
+    function getPinnedStore() {
+      if (!pinnedStoreSingleton) pinnedStoreSingleton = createPinnedStore()
+      return pinnedStoreSingleton
     }
 
     // Strip markdown / @mentions / slash-command prefixes down to readable plain
@@ -1720,14 +1882,24 @@ window.__ModuleLoader__.load({
       const [pos, setPos] = React.useState(readActivityPos)
       const [dragging, setDragging] = React.useState(false)
       const dragRef = React.useRef(null)
-      // Pinned set + dialogs (row actions).
-      const [pinned, setPinnedState] = React.useState(readPinned)
+      // Pinned set + dialogs (row actions). The authoritative list lives on the
+      // Host now (dsh-enkeep-state.json); the store seeds from localStorage so
+      // the first frame still shows the last-known pins instead of an empty list.
+      const pinnedStore = getPinnedStore()
+      const pinnedStoreState = useExternalStore(pinnedStore)
+      const pinned = pinnedStoreState && Array.isArray(pinnedStoreState.pinned)
+        ? pinnedStoreState.pinned
+        : EMPTY_PINNED
       // Synchronous mirror of the committed pinned list. React state updates are
       // async, so two pin clicks landing in one render frame would both read the
       // stale `pinned` snapshot and overwrite each other (only one stayed pinned).
-      // Every mutation goes through commitPinned, which keeps ref + state + disk
-      // in lockstep; reads that must see the latest value use pinnedRef.current.
+      // Every mutation goes through commitPinned, which keeps ref + store in
+      // lockstep; reads that must see the latest value use pinnedRef.current.
       const pinnedRef = React.useRef(pinned)
+      // Keep the mirror honest when the store changes from outside a click:
+      // initial load, cross-tab refresh, or a rolled-back write.
+      React.useEffect(() => { pinnedRef.current = pinned }, [pinned])
+      React.useEffect(() => pinnedStore.start(), [])
       const [confirmArchive, setConfirmArchive] = React.useState(null) // { id, title }
       const [stopArchiveTarget, setStopArchiveTarget] = React.useState(null) // { id, title } — running session
       const [archiveError, setArchiveError] = React.useState(null) // string
@@ -1739,8 +1911,10 @@ window.__ModuleLoader__.load({
       const [renameError, setRenameError] = React.useState('')
       const commitPinned = (ids) => {
         pinnedRef.current = ids
-        setPinnedState(ids)
-        writePinned(ids)
+        // store.set() commits synchronously (optimistic), so the UI updates in
+        // this frame; a failed POST later rolls the list back through the
+        // subscription above.
+        pinnedStore.set(ids)
       }
       // Archive success must drop the id from our pinned set even across a slow
       // async call — read the ref so a stale `pinned` closure can't resurrect it.
@@ -2010,9 +2184,8 @@ window.__ModuleLoader__.load({
       const statuses = useSessionStatus ? useSessionStatus((s) => s) : undefined
       const ws = useWorkspaces ? useWorkspaces((s) => s) : undefined
       const archived = ws && ws.archivedSessionIds ? new Set(ws.archivedSessionIds) : new Set()
-      const pinnedSet = new Set(pinned)
-      // 上区原样：直接取 conversations 组（原 tab1），不改筛选/排序/截断。
-      const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinnedSet, itemLimit, activeDerived)
+      // 传有序数组而非 Set：置顶区排序需要「最近置顶在最上」的顺序信息。
+      const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinned, itemLimit, activeDerived)
       const items = groups.conversations
       const hasItems = items.length > 0
 
@@ -3133,11 +3306,48 @@ window.__ModuleLoader__.load({
       const qRaw = Number(value.quickPromptCount)
       const quickN = Number.isFinite(qRaw) ? Math.max(1, Math.min(12, Math.trunc(qRaw))) : 6
       const busy = React.useRef(false)
-      const set = async (field, v) => {
-        if (busy.current) return
-        busy.current = true
-        try { await form.set(field, v) } finally { busy.current = false; force((n) => n + 1) }
+      // 配置写入串行化：不丢操作（旧实现 busy 时直接 return，快速改两个框
+      // 会吞掉后一次），也不并发写同一个配置。
+      const pendingWrite = React.useRef(Promise.resolve())
+      const set = (field, v) => {
+        pendingWrite.current = pendingWrite.current.then(async () => {
+          busy.current = true
+          try { await form.set(field, v) } finally { busy.current = false; force((n) => n + 1) }
+        }).catch(() => {})
+        return pendingWrite.current
       }
+      // 数字输入框统一改为「本地草稿 + 失焦/回车提交」。
+      // 旧实现 onChange 里直接 form.set + force：每敲一个字符就写一次配置并
+      // 重渲染整个设置页，且 busy 期间按键被 return 吞掉 —— 这就是卡顿和
+      // 输入丢字的原因。现在输入过程只动本地 draft，不触发任何写入/重渲染；
+      // 失焦或回车才提交一次。开关/二选一按钮是单次点击，保持即时生效。
+      const [draft, setDraft] = React.useState({})
+      const draftText = (field, fallback) => (draft[field] !== undefined ? draft[field] : String(fallback))
+      const editDraft = (field, text) => setDraft((d) => ({ ...d, [field]: text }))
+      const commitDraft = (field, min, max, current) => {
+        const raw = draft[field]
+        if (raw === undefined) return
+        setDraft((d) => {
+          if (d[field] === undefined) return d
+          const next = { ...d }
+          delete next[field]
+          return next
+        })
+        const n = Number(raw)
+        if (raw.trim() === '' || !Number.isFinite(n)) return
+        const next = Math.trunc(Math.min(max, Math.max(min, n)))
+        if (next === current) return
+        set(field, next)
+      }
+      const numInput = (field, min, max, current) => h('input', {
+        type: 'number', min, max, step: 1,
+        value: draftText(field, current),
+        disabled: busy.current,
+        style: numStyle,
+        onChange: (e) => editDraft(field, e.target.value),
+        onBlur: () => commitDraft(field, min, max, current),
+        onKeyDown: (e) => { if (e.key === 'Enter') e.currentTarget.blur() },
+      })
       const numStyle = { width: 72, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l3)', background: 'transparent', color: 'inherit' }
       const choice = (active, label, onClick) => h('button', {
         type: 'button', disabled: busy.current, onClick,
@@ -3160,33 +3370,15 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontWeight: 600 } }, '浮动对话时间窗'),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '时间窗（小时）'),
-            h('input', {
-              type: 'number', min: 1, max: 720, step: 1, value: hours, disabled: busy.current, style: numStyle,
-              onChange: (e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n) && n >= 1 && n <= 720) set('activityWindowHours', n)
-              },
-            }),
+            numInput('activityWindowHours', 1, 720, hours),
             h('span', { style: { fontSize: 12, opacity: 0.6 } }, '列出更新于该时长内 / 运行中 / 未读的会话')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            h('span', null, '最多显示会话数（1~200）'),
-            h('input', {
-              type: 'number', min: 1, max: 200, step: 1, value: itemLimit, disabled: busy.current, style: numStyle,
-              onChange: (e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n) && n >= 1 && n <= 200) set('activityItemLimit', Math.trunc(n))
-              },
-            }),
-            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '上区对话列表最多列出 N 个会话（置顶优先，仍计入名额）')),
+            h('span', null, '普通会话最多显示（1~200）'),
+            numInput('activityItemLimit', 1, 200, itemLimit),
+            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '上区对话列表最多列出 N 个普通会话；置顶会话全部显示、不占这个名额')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '外派列表最多显示（1~200）'),
-            h('input', {
-              type: 'number', min: 1, max: 200, step: 1, value: dispatchLimit, disabled: busy.current, style: numStyle,
-              onChange: (e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n) && n >= 1 && n <= 200) set('dispatchItemLimit', Math.trunc(n))
-              },
-            }),
+            numInput('dispatchItemLimit', 1, 200, dispatchLimit),
             h('span', { style: { fontSize: 12, opacity: 0.6 } }, '下区「当前对话的外派对话」独立上限（默认 10，与上方会话数互不影响）')))
       } else {
         pane = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
@@ -3202,13 +3394,7 @@ window.__ModuleLoader__.load({
             h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '高频提示词数量（1~12）'),
-            h('input', {
-              type: 'number', min: 1, max: 12, step: 1, value: quickN, disabled: busy.current, style: numStyle,
-              onChange: (e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n) && n >= 1 && n <= 12) set('quickPromptCount', n)
-              },
-            }),
+            numInput('quickPromptCount', 1, 12, quickN),
             h('span', { style: { fontSize: 12, opacity: 0.6 } }, '按使用频率显示前 N 个，点击即插入')))
       }
 

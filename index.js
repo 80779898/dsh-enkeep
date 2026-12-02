@@ -12,6 +12,12 @@
  * every DSH instance/profile (localStorage alone is origin-isolated), so
  * words survive restarts and are visible in every workspace.
  *
+ * It also owns the **pinned-session state** formerly kept only in
+ * localStorage: `$DSH_HOME/dsh-enkeep-state.json`, exposed through
+ * `GET/POST /dsh-enkeep-state/pinned`. Storing it server-side makes the
+ * floating list's pin order survive cache clears and browser switches.
+ * See STATE-PERSISTENCE-PLAN.md.
+ *
  * Function-plugin form: only named exports (name / inject / Config / apply).
  * Do NOT add a default export — the Loader would discard this namespace.
  */
@@ -20,6 +26,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { createStateStore, STATE_FILE } from './state.js'
 
 export const name = 'enkeep'
 
@@ -63,6 +70,7 @@ export function apply(ctx, config) {
 
   installWordRoutes(ctx)
   installSkillRoutes(ctx)
+  installStateRoutes(ctx)
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +318,136 @@ function installWordRoutes(ctx) {
     }
     return ctx.webServer.register({ kind: 'prefix', path: '/dsh-enkeep-words', handler })
   }, 'enkeep: word routes')
+}
+
+// ---------------------------------------------------------------------------
+// Pinned-session state (server side)
+// ---------------------------------------------------------------------------
+// The pinned (置顶) id list used to live only in the browser's localStorage.
+// It now lands in `$DSH_HOME/dsh-enkeep-state.json` next to the word library,
+// so it survives cache clears and is identical across browsers and profiles.
+// Schema, normalization and atomic writes live in `state.js`; this section only
+// owns the HTTP surface.
+
+/** Client header for the state route (same auth-gate model as the word route). */
+const STATE_HEADER = 'x-dsh-enkeep-state'
+/** Body ceiling for the pinned payload: 500 ids are far below this. */
+const STATE_MAX_BODY = 256_000
+
+/**
+ * `GET  /dsh-enkeep-state/pinned` → `{ ok, pinned }`
+ * `POST /dsh-enkeep-state/pinned` body `{ pinned: string[] }` → `{ ok, pinned }`
+ *
+ * Rejections never touch the file: header/JSON/shape guards run before any
+ * write, so a malformed request cannot truncate the stored list.
+ *
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {ReturnType<typeof createStateStore>} store
+ */
+async function handlePinnedState(req, res, store) {
+  const json = (code, payload) => {
+    res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify(payload))
+  }
+
+  if (req.headers[STATE_HEADER] !== '1') {
+    json(403, { ok: false, error: 'missing client header' })
+    return
+  }
+
+  try {
+    if (req.method === 'POST') {
+      // Reject an oversized payload before reading it: a declared Content-Length
+      // above the ceiling is refused untouched, and a streamed overflow pauses,
+      // drains the rest, then answers 413 so the socket stays reusable instead
+      // of resetting the client. (Draining must happen on a live stream — the
+      // for-await iterator destroys it on early exit, which breaks resume().)
+      const declared = Number(req.headers['content-length'])
+      if (Number.isFinite(declared) && declared > STATE_MAX_BODY) {
+        req.resume()
+        json(413, { ok: false, error: 'body too large' })
+        return
+      }
+      const chunks = []
+      let size = 0
+      let overflow = false
+      await new Promise((resolve, reject) => {
+        req.on('data', (chunk) => {
+          if (overflow) return
+          size += chunk.length
+          if (size > STATE_MAX_BODY) {
+            overflow = true
+            req.pause()
+            resolve()
+            return
+          }
+          chunks.push(chunk)
+        })
+        req.on('end', resolve)
+        req.on('error', reject)
+      })
+      if (overflow) {
+        req.resume()   // discard the remainder on a still-open stream
+        json(413, { ok: false, error: 'body too large' })
+        return
+      }
+      let parsed
+      try {
+        parsed = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      } catch {
+        json(400, { ok: false, error: 'invalid json' })
+        return
+      }
+      if (parsed === null || typeof parsed !== 'object' || !Array.isArray(parsed.pinned)) {
+        json(400, { ok: false, error: 'pinned must be an array' })
+        return
+      }
+      const next = await store.write(parsed.pinned)
+      json(200, { ok: true, pinned: next.pinned })
+      return
+    }
+
+    const state = await store.read()
+    json(200, { ok: true, pinned: state.pinned })
+  } catch (error) {
+    json(500, { ok: false, error: String(error?.message ?? error) })
+  }
+}
+
+/** 挂载置顶状态路由；先探测 webServer 能力，API 变化时留下明确日志。 */
+function installStateRoutes(ctx) {
+  ctx.effect(() => {
+    if (ctx.webServer?.register === undefined) {
+      console.error('[enkeep] webServer 服务不可用：置顶状态未启用服务端持久化，客户端退回浏览器本地存储。')
+      return undefined
+    }
+    const store = createStateStore({
+      homeDir: dshHome(),
+      fileName: STATE_FILE,
+      // Keep one logger shape for both halves; console keeps the binding intact.
+      logger: { warn: (message) => console.warn(message) },
+    })
+    const handler = async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://dsh')
+      if (url.pathname === '/dsh-enkeep-state/pinned') {
+        const method = req.method ?? 'GET'
+        if (method !== 'GET' && method !== 'POST') {
+          res.writeHead(405, {
+            'content-type': 'application/json; charset=utf-8',
+            allow: 'GET, POST',
+          })
+          res.end(JSON.stringify({ ok: false, error: 'method not allowed' }))
+          return
+        }
+        await handlePinnedState(req, res, store)
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, error: 'not found' }))
+    }
+    return ctx.webServer.register({ kind: 'prefix', path: '/dsh-enkeep-state', handler })
+  }, 'enkeep: state routes')
 }
 
 // ---------------------------------------------------------------------------
