@@ -116,3 +116,35 @@
 - 联动：点选工作区即把它设为新建会话落点并高亮；`onSelectRow` 里 `setSelectedWorkspaceId(null)`，打开任意对话后标记立刻交给会话归属推导，不会停留在手动点选的旧值上。
 - 边界：外派会话属于 `da-task-*` 隐藏目录，推导不在可见列表里时就不标记；`data-selected` 属性整体改名为 `data-enkeep-current`，与对话行同名。
 - 验证（无头 Edge，安装副本 == 源码 SHA256 `55CC7DDB…`）：初始只有 1 条标记 = `dsh-enkeep`，背景 `color(srgb .2549 .4627 .9020 / .22)`；点选 `enkeep_trade` → 标记移动、仍只 1 条；再点 `dsh-enkeep` 的对话 → 标记回到 `dsh-enkeep`，工作区行与对话行背景计算值相等；`pageerror` 0。
+
+## 修订十二：审核问题修复（SIDEBAR-AUDIT-FIX-PLAN 执行）
+
+按 `docs/SIDEBAR-AUDIT-FIX-PLAN.md` 逐条落地，全部改动仍在 `client.js` 与 `docs/`。
+
+1. **当前工作区回退链补一级**（S1）：`workspaceIdOfSession(groups.current) || workspaceIdOfSession(selectedIdRef.current) || items[0]`。此前点开外派会话（不属任何可见工作区）会退到「列表第一行」——而第一行是普通区按 `byIdOrder` 展示的会话，不是最近活跃，于是高亮跳到无关工作区。现在中间插入「侧栏选中的父对话」，外派场景能答对。
+2. **座位注册防御**（S2）：`guard(seat, produce)` 把 `try/catch` 放在 `inject()` 回调内（`inject` 是声明等待语义，包在外面抓不到延迟抛错）。单个座位注册失败只损失该座位并打印 `[enkeep] sidebar seat unavailable: <seat>`，不再整条客户端入口失效。
+3. **`sidebarMode` 写入失败回滚**（S4）：`setMode` 改为 `Promise.resolve().then(() => form.set(...))`，`accepted === false` 与 Promise 拒绝都走同一个 `rollback()`（带 `mode !== next` 守卫防止覆盖后续切换）；补 `.catch` 消除未处理拒绝。
+4. **外派读取三态**（S5）：`fetchDispatchSessions` 返回 `{ ids, failed }`——404（未挂载 dsh-assistant）算「没有外派」，非 2xx/解析失败算失败，`AbortError` 不算失败。`WorkerSubtree` 新增 `failed` 与 `loaded`：首次未取到时不渲染（不再闪「暂无外派对话」），失败显示 `[data-enkeep-worker-error]`「外派列表读取失败，稍后自动重试」，空态与失败态文案分离。收窄态同时隐藏 error/empty。
+5. **注释与文案纠错**（S6）：删掉 `client.js` 里重复的两行注释；`12% blue` 改 `22%`（与第 282 行实际值一致）；四处 `+A/+S` 过期表述改为「助手 / 标准两种新建方式」，助手徽标 tooltip 改「助手模式」；提取模块级 `readSidebarMode(form)`，`EnkeepSwitch` / `createSidebarSurface` / `EnkeepSettingsBody` 三处复用（原先三份实现）。
+6. **删除死属性**（S7a）：两处 `data-enkeep-section-count` 去掉（全仓无 CSS/JS 消费）。
+7. **避免重复打开当前会话**（S7b）：`onSelectRow` 末尾改为 `if (groups.current !== id) openSession(id)`；保留从外派行回到父对话的导航能力。
+8. **文档纠错**（S3）：`docs/DETAIL.md` 去掉「行首 caret 收起」，改为「再次点击该行收起（没有独立箭头）」。
+
+9. **（自查补强）座位失败时的降级更完整**：若 `sidebar.workspaces` 座位注册失败，仅靠 `guard` 只会少一块内容，`data-enkeep-surface` 标记仍会把官方「面板行 / 新建会话行」藏着——结果是「官方列表 + 缺入口」的半残状态。现在 `guard` 支持 `onFailure` 回调，workspaces 座位失败时立即摘掉该标记，退化为完整官方侧栏（控制台同时留 `[enkeep] sidebar seat unavailable: sidebar.workspaces`）。
+
+### 决策记录
+
+- **D1（S8）不执行**：`BOOT-FAILURE-DIAGNOSIS.md` 留在仓库根目录。`package.json` 的 `files` 含 `docs`，移入后该诊断文档会随 npm 包发布；它记录的是本机一次启动排障过程，没有对外价值。留在根目录与被审计的「不一致」相比，对外发布面更干净；如需一致性可后续单独决定。
+- **D2 执行**（见上第 2 条）、**D3 执行**（见上第 4 条）、**D4 待用户确认**（提交与推送需显式授权）。
+
+### 验证
+
+- `node --check client.js` / `index.js` 退出码均为 0。
+- 打包：`npm pack` → `C:\Users\mason\.dsh\profiles\web\vendor\dsh-enkeep-0.1.0.tgz`（289.1 kB，40 个条目，比上一版多一个 `docs/SIDEBAR-AUDIT-FIX-PLAN.md`）。
+- 安装：`dsh plugin --profile web remove/add` 成功；源码 / 安装副本 SHA256 均 `870F003512583B3EDF42442DC7CE3B19DD67A4E662465BD507F1B74FA27F958D`；profile `cordis.patch.yml` 六项用户配置未变。
+- 浏览器（无头 Edge，`/dsh-assistant-tasks/sessions` 用 fetch 桩模拟三种返回）：
+  - Enkeep：对话 15 行、工作区 17 行、品牌 `Enkeep`、切换键「官方侧栏」、官方面板行隐藏、`data-enkeep-section-count` 0 个。
+  - 子树列表态：选中助手行后 `[data-enkeep-worker-item]` 1 行；空态：`workerEmpty true`；失败态（桩返回 500）：`workerError true` 且空态不出现。
+  - 官方模式：我们的整块卸载、官方面板行恢复、切换键「Enkeep 左栏」；切回正常；刷新后仍 Enkeep。
+  - 当前工作区：初始标记 `dsh-enkeep`；选中 `enkeep_ai` 的助手对话并点开其外派会话后，标记仍停在 `enkeep_ai`（修复前会跳走）。
+  - `pageerror` / console error 均为空。

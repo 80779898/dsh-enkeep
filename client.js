@@ -161,8 +161,6 @@ window.__ModuleLoader__.load({
       '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
       // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
-      // 上区列表独立滚动；底部官方设置行固定。
-      // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section-head],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
@@ -170,7 +168,9 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-row-actions],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-label],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-list]{display:none!important;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-list],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-empty],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-error]{display:none!important;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
@@ -206,6 +206,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-worker-label]{flex:1 1 auto;min-width:0;overflow:hidden;',
       'text-overflow:ellipsis;white-space:nowrap;}',
       '[data-enkeep-worker-empty]{padding:2px 8px 6px;font-size:12px;opacity:.6;}',
+      // Distinct from the empty state on purpose: "接不到数据" and "确实没有外派"
+      // used to render the same text, which made a broken bridge look healthy.
+      '[data-enkeep-worker-error]{padding:2px 8px 6px;font-size:12px;opacity:.75;',
+      'color:var(--dsw-alias-state-danger-primary, #d9534f);}',
       '@media (prefers-reduced-motion: reduce){',
       '[data-enkeep-worker-dot="ongoing"]{animation:none;}}',
       '[data-enkeep-activity-empty]{padding:10px 8px;font-size:12px;opacity:.7;text-align:center;}',
@@ -238,7 +242,7 @@ window.__ModuleLoader__.load({
       'padding:5px 8px;background:transparent;color:inherit;cursor:pointer;',
       'font-size:12px;}',
       // Pinned row: ONLY a leading accent stripe. No full-row background —
-      // that used to blend with the current-session row's 12% blue background
+      // that used to blend with the current-session row's 22% blue background
       // (and was overridden by it anyway when a row was both pinned+current).
       '[data-enkeep-activity-item][data-enkeep-pinned]{',
       'box-shadow:inset 2px 0 0 var(--dsw-alias-state-business-primary, #4c8bf5);}',
@@ -1320,13 +1324,22 @@ window.__ModuleLoader__.load({
           cache: 'no-store',
           signal,
         })
-        if (!res || !res.ok) return []
+        // 404 means dsh-assistant is not mounted: this conversation really has no
+        // dispatch, which is not a failure worth surfacing as an error.
+        if (res && res.status === 404) return { ids: [], failed: false }
+        if (!res || !res.ok) return { ids: [], failed: true }
         const data = await res.json()
-        if (!data || data.ok !== true || !Array.isArray(data.workerSessionIds)) return []
-        return data.workerSessionIds.filter((id) => typeof id === 'string' && id.length > 0)
+        if (!data || data.ok !== true || !Array.isArray(data.workerSessionIds)) {
+          return { ids: [], failed: true }
+        }
+        return {
+          ids: data.workerSessionIds.filter((id) => typeof id === 'string' && id.length > 0),
+          failed: false,
+        }
       } catch (e) {
-        // Abort / 404 / assistant absent all degrade to "no dispatch" (empty state).
-        return []
+        // An abort is us replacing the request, not a failure; anything else is.
+        if ((e && e.name === 'AbortError') || (signal && signal.aborted)) return { ids: [], failed: false }
+        return { ids: [], failed: true }
       }
     }
 
@@ -1343,12 +1356,22 @@ window.__ModuleLoader__.load({
       // and passed down. A child re-renders together with its parent, so the
       // cross-render result is identical without two extra (s)=>s subscriptions.
       const [workerIds, setWorkerIds] = React.useState([])
+      const [failed, setFailed] = React.useState(false)
+      // `loaded` distinguishes "first paint, nothing fetched yet" from "fetched,
+      // genuinely empty" — without it the empty state flashes on every mount.
+      const [loaded, setLoaded] = React.useState(false)
       const [fetchNonce, setFetchNonce] = React.useState(0)
       const seqRef = React.useRef(0)
       const ctrlRef = React.useRef(null)
 
+      // A new parent must not inherit the previous parent's rows or error state.
       React.useEffect(() => {
-        if (!parentId) { setWorkerIds([]); return () => {} }
+        setLoaded(false)
+        setFailed(false)
+      }, [parentId])
+
+      React.useEffect(() => {
+        if (!parentId) { setWorkerIds([]); setLoaded(true); return () => {} }
         let disposed = false
         const seq = ++seqRef.current
         if (ctrlRef.current) { try { ctrlRef.current.abort() } catch {} }
@@ -1359,7 +1382,9 @@ window.__ModuleLoader__.load({
           if (ctrlRef.current === ctrl) ctrlRef.current = null
           // Two gates: alive + newest seq (a newer fetch for another parent wins).
           if (disposed || seq !== seqRef.current) return
-          setWorkerIds(data)
+          setWorkerIds(data.ids)
+          setFailed(data.failed)
+          setLoaded(true)
         })()
         return () => {
           disposed = true
@@ -1412,6 +1437,9 @@ window.__ModuleLoader__.load({
       allRows.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       const rows = allRows.slice(0, clampDispatchLimit(dispatchLimit))
 
+      // Nothing fetched yet: render nothing rather than flashing "暂无外派对话".
+      if (!loaded) return null
+      if (failed) return h('div', { 'data-enkeep-worker-error': true }, '外派列表读取失败，稍后自动重试')
       if (!rows.length) return h('div', { 'data-enkeep-worker-empty': true }, '暂无外派对话')
       return h('div', { 'data-enkeep-worker-list': true }, rows.map((it) =>
         h('button', {
@@ -1969,7 +1997,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         try {
           await deleteWorkspace(target.workspaceId)
-          // 删除的若是当前选中工作区，清掉选中态，否则 +A/+S 会拿失效 id。
+          // 删除的若是当前选中工作区，清掉选中态，否则顶部两个新建入口会拿失效 id。
           setSelectedWorkspaceId((cur) => cur === target.workspaceId ? null : cur)
         } catch (err) {
           console.warn('[enkeep] workspace delete failed', err)
@@ -2017,7 +2045,7 @@ window.__ModuleLoader__.load({
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
       const TASK_DIR_PREFIX = 'da-task-'
       const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
-      // 工作区 tab 始终可用：即使全部是任务目录（过滤后为空），+A/+S 与新增工作区入口仍保留。
+      // 工作区段始终可见：即使全部是任务目录（过滤后为空），两个新建入口与新增工作区入口仍保留。
       const workspaceItemsRaw = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
       // 排序：按工作区内「最近一条会话的最后活动时间」倒序（宿主注册表顺序是新建在前，
       // 老工作区会沉到底，不符合使用习惯）。没有可用会话时间时退回工作区 createdAt，
@@ -2048,7 +2076,13 @@ window.__ModuleLoader__.load({
         const hit = workspaceItems.find((w) => w && Array.isArray(w.sessionIds) && w.sessionIds.indexOf(sid) >= 0)
         return hit ? hit.workspaceId : null
       }
+      // 第二级 must be the row the sidebar has selected, not `items[0]`: when the
+      // main view is a dispatched worker the row stays on its parent assistant
+      // conversation (`onOpenWorker` never writes `selectedIdRef`), so this level
+      // answers correctly. `items[0]` is only the last resort — it is ordered by
+      // pinned rank then static id order, *not* by activity.
       const sessionWorkspaceId = workspaceIdOfSession(groups.current)
+        || workspaceIdOfSession(selectedIdRef.current)
         || (items.length ? workspaceIdOfSession(items[0].id) : null)
       const currentWorkspaceId = selectedWorkspaceId || sessionWorkspaceId
       // 工作区列表始终渲染（与对话列表上下并列）；即使过滤后为空也保留空态。
@@ -2097,7 +2131,10 @@ window.__ModuleLoader__.load({
         } else {
           setCollapsedWorkersFor(null)
         }
-        openSession(id)
+        // Skip the redundant re-open only when this conversation is already the
+        // main view; keeping the call otherwise is what lets a click on the
+        // parent row navigate back from a dispatched worker.
+        if (groups.current !== id) openSession(id)
       }
 
       // 点击子树外派行：只记高亮 + 打开会话；selectedId 保持不变、子树不收起。
@@ -2136,7 +2173,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { 'data-enkeep-activity-list': true },
         // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
-        // +A / +S 就是本插件原有的两种新建方式，直接放在这里，不再塞进小图标行。
+        // 助手 / 标准两种新建方式就是本插件原有的能力，直接放在这里，不再塞进小图标行。
         h('div', { 'data-enkeep-new-row': true },
           h('button', {
             type: 'button',
@@ -2159,7 +2196,7 @@ window.__ModuleLoader__.load({
           h('section', { 'data-enkeep-section': 'conversations' },
             h('div', { 'data-enkeep-section-head': true },
               h('strong', null, '对话'),
-              h('span', { 'data-enkeep-section-count': true }, `${items.length} 个`)),
+              h('span', null, `${items.length} 个`)),
             items.length
             ? items.map((it) => {
               const isSelectedRow = it.id === (selectedId || groups.current)
@@ -2191,7 +2228,7 @@ window.__ModuleLoader__.load({
                     it.countKind === 'dispatch'
                       ? h('span', {
                         'data-enkeep-assistant-badge': true,
-                        title: '助手模式（+A 创建）',
+                        title: '助手模式',
                       }, 'A')
                       : null,
                     it.activityCount > 0
@@ -2243,7 +2280,7 @@ window.__ModuleLoader__.load({
           h('section', { 'data-enkeep-section': 'workspaces' },
             h('div', { 'data-enkeep-section-head': true },
               h('strong', null, '工作区'),
-              h('span', { 'data-enkeep-section-count': true }, `${workspaceItems.length} 个`),
+              h('span', null, `${workspaceItems.length} 个`),
               h('div', { 'data-enkeep-section-actions': true },
                 h('button', {
                   type: 'button',
@@ -3228,18 +3265,23 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    // Single source of truth for the `sidebarMode` field: the footer switch, the
+    // surface state machine and the settings page all read it through here
+    // (three copies used to drift). Missing form / missing snapshot degrade to
+    // the default mode instead of throwing.
+    function readSidebarMode(form) {
+      const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
+      return value.sidebarMode === 'official' ? 'official' : 'enkeep'
+    }
+
     // The one button that is not a conversation list: it lives in the official
     // footer action row, next to the native settings button, and flips the mode
     // both ways (ds-bot's `BotReturn` seat, kept mounted in both modes).
     function EnkeepSwitch({ wide, form, setSidebarMode }) {
-      const readMode = () => {
-        const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
-        return value.sidebarMode === 'official' ? 'official' : 'enkeep'
-      }
-      const [mode, setMode] = React.useState(readMode)
+      const [mode, setMode] = React.useState(() => readSidebarMode(form))
       React.useEffect(() => {
         if (!form || typeof form.subscribe !== 'function') return undefined
-        const sync = () => setMode(readMode())
+        const sync = () => setMode(readSidebarMode(form))
         sync()
         return form.subscribe(sync)
       }, [form])
@@ -3262,24 +3304,40 @@ window.__ModuleLoader__.load({
     // soon as the registration is disposed. Our single state source is the
     // volatile `sidebarMode` config field.
     function createSidebarSurface(ctx, form, actions) {
-      const readMode = () => {
-        const value = form.getSnapshot().value || {}
-        return value.sidebarMode === 'official' ? 'official' : 'enkeep'
-      }
-      let mode = readMode()
+      let mode = readSidebarMode(form)
       let stopSeats = []
       const freePriority = (entries, priority) => {
         const taken = entries.map((entry) => (entry.options && entry.options.priority !== undefined ? entry.options.priority : 0) - 1)
         return Math.min(priority, ...taken)
       }
+      // `ctx.slots.inject` defers the callback until the seat is declared, so a
+      // failing `register` throws *inside* the framework call chain — the guard
+      // must sit inside the callback, not around the inject() call. One bad seat
+      // then costs only that seat, never the whole client entry.
+      const guard = (seat, produce, onFailure) => ctx.slots.inject(seat, () => {
+        try {
+          return produce()
+        } catch (error) {
+          console.warn('[enkeep] sidebar seat unavailable:', seat, error)
+          if (typeof onFailure === 'function') {
+            try { onFailure(error) } catch (nested) { console.warn('[enkeep] seat fallback failed:', nested) }
+          }
+          return () => {}
+        }
+      })
       // Register a shadow of `seat`; `entries()` only reports what is currently
       // declared by others, so the priority is recomputed per seat.
-      const shadow = (seat, component, options = {}) => ctx.slots.inject(seat, () => ctx.slots.register(Object.assign({
+      const shadow = (seat, component, options = {}, onFailure) => guard(seat, () => ctx.slots.register(Object.assign({
         name: seat,
         priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries(seat) : [], -100),
-      }, options), component))
+      }, options), component), onFailure)
       const mount = () => {
         document.documentElement.setAttribute('data-enkeep-surface', '')
+        // If the browsing-area seat cannot be taken, the marker would keep hiding
+        // the official panel rows and new-session row while the official list is
+        // what actually renders — a half-stripped sidebar. Dropping the marker
+        // degrades to the plain official sidebar instead.
+        const releaseSurface = () => { document.documentElement.removeAttribute('data-enkeep-surface') }
         stopSeats = [
           shadow('sidebar.brand.mark', EnkeepMark),
           shadow('sidebar.brand.name', EnkeepBrandName),
@@ -3290,7 +3348,7 @@ window.__ModuleLoader__.load({
             useSessions: props.useSessions,
             useSessionStatus: props.useSessionStatus,
             useWorkspaces: props.useWorkspaces,
-          }), { inject: () => ({ form, actions }) }),
+          }), { inject: () => ({ form, actions }) }, releaseSurface),
         ]
       }
       const unmount = () => {
@@ -3312,15 +3370,24 @@ window.__ModuleLoader__.load({
         if (previous === next) return
         mode = next
         reconcile()
-        void form.set('sidebarMode', next).then((accepted) => {
-          if (!accepted) {
-            mode = previous
-            reconcile()
-          }
-        })
+        // Roll back the UI if the write is rejected *or* throws: without the
+        // catch the switch could show official mode while the config still says
+        // enkeep (and the rejection would surface as an unhandled promise).
+        const rollback = () => {
+          if (mode !== next) return
+          mode = previous
+          reconcile()
+        }
+        Promise.resolve()
+          .then(() => form.set('sidebarMode', next))
+          .then((accepted) => { if (!accepted) rollback() })
+          .catch((error) => {
+            console.warn('[enkeep] sidebarMode write failed:', error)
+            rollback()
+          })
       }
       const stopSub = form.subscribe(() => {
-        const next = readMode()
+        const next = readSidebarMode(form)
         if (next === mode) return
         mode = next
         reconcile()
@@ -3328,7 +3395,7 @@ window.__ModuleLoader__.load({
       reconcile()
       // Mounted once, independent of mode: without it official mode would be a
       // one-way door (the config is persisted, so a reload keeps it).
-      const stopSwitch = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      const stopSwitch = guard('sidebar.footer.action', () => ctx.slots.register({
         name: 'sidebar.footer.action',
         id: 'enkeep-switch',
         order: -300,
@@ -3361,7 +3428,7 @@ window.__ModuleLoader__.load({
       const [, force] = React.useState(0)
       React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
       const value = form.getSnapshot().value || {}
-      const sidebarMode = value.sidebarMode === 'official' ? 'official' : 'enkeep'
+      const sidebarMode = readSidebarMode(form)
       const showWords = value.showCommonWords !== false
       const showSendMode = value.showSendModeButtons !== false
       const wide = value.chatWidth === 'wide'
