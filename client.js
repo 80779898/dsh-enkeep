@@ -160,9 +160,9 @@ window.__ModuleLoader__.load({
       '[data-enkeep-section-head] strong{font-weight:600;}',
       '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
-      // 56px rail：只保留状态点与紧凑图标，文字/计数/下区全部隐藏。
+      // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
       // 上区列表独立滚动；底部官方设置行固定。
-      // 56px rail：只保留状态点与紧凑图标，文字/计数全部隐藏。
+      // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section-head],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
@@ -170,7 +170,7 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-row-actions],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-label],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-dispatch-panel]{display:none!important;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-list]{display:none!important;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
@@ -180,44 +180,34 @@ window.__ModuleLoader__.load({
       // Module 的面板行容器，`[class*="_newSession"]` 是它的新建会话行）。
       'html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important;}',
       'html[data-enkeep-surface] [class*="_newSession"]{display:none!important;}',
-      // 下区面板（当前对话的外派对话）：视觉沿用活动区变量，选择器与上区完全隔离。
-      '[data-enkeep-dispatch-panel]{display:flex;flex-direction:column;',
-      'border-top:1px solid var(--dsw-alias-border-l3);padding-top:6px;margin-top:2px;}',
-      '[data-enkeep-dispatch-head]{display:flex;align-items:center;gap:6px;',
-      'font-size:12px;opacity:.75;padding:0 2px 4px;user-select:none;}',
-      '[data-enkeep-dispatch-count]{margin-left:auto;}',
-      '[data-enkeep-dispatch-toggle]{border:0;background:transparent;color:inherit;cursor:pointer;',
-      'width:22px;height:22px;border-radius:6px;padding:0;',
-      'display:inline-flex;align-items:center;justify-content:center;}',
-      '[data-enkeep-dispatch-toggle]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      // 下区高度：容纳默认 10 条（每项约 25px + gap），无滚动条；超出仍可滚动。
-      '[data-enkeep-dispatch-list]{max-height:280px;overflow-y:auto;overscroll-behavior:contain;',
-      'display:flex;flex-direction:column;gap:2px;}',
-      '[data-enkeep-dispatch-item]{display:flex;align-items:center;width:100%;',
-      'border-radius:6px;color:inherit;font-size:12px;}',
-      '[data-enkeep-dispatch-item]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      // 当前外派：背景 + 左侧强调条，与 hover 区分；点击外派只切换高亮，
-      // 上区助手对话与下区列表都保持不动（见 derived-current 校正的 worker 分支）。
-      '[data-enkeep-dispatch-item][data-enkeep-dispatch-current]{',
+      // 外派子树（挂在助手对话行下面）：层级只靠 12px 缩进 + 12px 小字 + 状态点表达，
+      // 不画竖线、不用整行加粗——子行仍是普通行结构，hover 背景画在整行、文字单行省略。
+      '[data-enkeep-activity-group]{display:flex;flex-direction:column;min-width:0;}',
+      '[data-enkeep-worker-list]{display:flex;flex-direction:column;gap:1px;',
+      'margin:1px 0 3px 12px;}',
+      '[data-enkeep-worker-item]{display:flex;align-items:center;gap:6px;width:100%;',
+      'box-sizing:border-box;border:0;border-radius:6px;padding:4px 6px;',
+      'background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
+      '[data-enkeep-worker-item]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      // 当前外派：背景 + 左侧强调条，与 hover 区分；点外派只切换高亮，
+      // 上区助手对话与整棵子树都保持不动（见 derived-current 校正的 worker 分支）。
+      '[data-enkeep-worker-item][data-enkeep-worker-current]{',
       'background:var(--dsw-alias-bg-layer-2);',
       'box-shadow:inset 2px 0 0 var(--dsw-alias-state-success-primary, #35b37e);}',
-      '[data-enkeep-dispatch-main]{display:flex;align-items:center;gap:8px;',
-      'flex:1 1 auto;min-width:0;text-align:left;border:0;border-radius:6px;',
-      'padding:5px 8px;background:transparent;color:inherit;cursor:pointer;',
-      'font-size:12px;}',
-      '[data-enkeep-dispatch-dot]{flex:0 0 auto;width:8px;height:8px;border-radius:50%;',
+      '[data-enkeep-worker-dot]{flex:0 0 auto;width:6px;height:6px;border-radius:50%;',
       'background:var(--dsw-alias-text-4, #8b8b8b);}',
-      '[data-enkeep-dispatch-dot="ongoing"]{background:var(--dsw-alias-state-success-primary, #35b37e);',
+      '[data-enkeep-worker-dot="ongoing"]{background:var(--dsw-alias-state-success-primary, #35b37e);',
       'animation:enkeep-activity-pulse 1.6s ease-in-out infinite;}',
-      '[data-enkeep-dispatch-dot="awaiting"]{background:transparent;box-sizing:border-box;',
+      '[data-enkeep-worker-dot="awaiting"]{background:transparent;box-sizing:border-box;',
       'border:2px solid var(--dsw-alias-state-warn-label, #d89614);}',
-      '[data-enkeep-dispatch-dot="unread"]{background:var(--dsw-alias-state-warn-label, #d89614);',
+      '[data-enkeep-worker-dot="unread"]{background:var(--dsw-alias-state-warn-label, #d89614);',
       'box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-warn-label, #d89614) 25%, transparent);}',
-      '[data-enkeep-dispatch-dot="idle"]{background:var(--dsw-alias-text-4, #8b8b8b);}',
-      '[data-enkeep-dispatch-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '[data-enkeep-dispatch-empty]{padding:10px 8px;font-size:12px;opacity:.7;text-align:center;}',
+      '[data-enkeep-worker-dot="idle"]{background:var(--dsw-alias-text-4, #8b8b8b);}',
+      '[data-enkeep-worker-label]{flex:1 1 auto;min-width:0;overflow:hidden;',
+      'text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-worker-empty]{padding:2px 8px 6px;font-size:12px;opacity:.6;}',
       '@media (prefers-reduced-motion: reduce){',
-      '[data-enkeep-dispatch-dot="ongoing"]{animation:none;}}',
+      '[data-enkeep-worker-dot="ongoing"]{animation:none;}}',
       '[data-enkeep-activity-empty]{padding:10px 8px;font-size:12px;opacity:.7;text-align:center;}',
       // 工作区行与对话行完全同构：动作按钮 display:none 不占位，hover/聚焦才出现，
       // 这样每行平时的排版不被按钮挤压（此前用常驻 opacity 开关，占位会压缩标题）。
@@ -226,8 +216,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-activity-workspace-row]{display:flex;align-items:center;width:100%;',
       'box-sizing:border-box;border-radius:6px;}',
       '[data-enkeep-activity-workspace]{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;box-sizing:border-box;border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
-      '[data-enkeep-activity-workspace]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-activity-workspace][data-selected]{background:var(--dsw-alias-bg-layer-3);}',
+      // 背景画在行容器而不是按钮上：对话行（[data-enkeep-activity-item]）就是这样，
+      // 这样 hover 出现动作键、按钮收窄 20px 时，整行 244px 的背景仍然铺满。
+      '[data-enkeep-activity-workspace-row]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-activity-workspace-row][data-selected]{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-workspace-label]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       // 所有头部按钮共用一个尺寸盒：22×22、15px SVG、无边框，保证视觉大小一致。
       '[data-enkeep-activity-action]{',
@@ -824,7 +816,7 @@ window.__ModuleLoader__.load({
     // 筛选/排序逻辑：活动时间窗入选 + 按 id 字典序（静态） + 置顶优先。
     const DEFAULT_ITEM_LIMIT = 20
     const clampItemLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_ITEM_LIMIT
-    // 下区外派列表独立上限默认 10（与上区会话数互不影响；与 280px 高度匹配）。
+    // 外派子树每条父对话的显示上限默认 10（与上方会话数互不影响）。
     const DEFAULT_DISPATCH_LIMIT = 10
     const clampDispatchLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_DISPATCH_LIMIT
     function dirName(cwd) {
@@ -839,9 +831,9 @@ window.__ModuleLoader__.load({
       const title = row && row.title && row.title.trim()
       return title ? (dir ? dir + ': ' + title : title) : (dir || (row && row.displayTitle) || id)
     }
-    // 下区「当前对话的外派对话」专用显示名：dsh-assistant 给 worker 会话生成的
+    // 外派子树专用显示名：dsh-assistant 给 worker 会话生成的
     // title 固定带 "任务 " 前缀（index.js:740），sessionLabel 又拼了 "目录名: "，
-    // 下区空间窄、前缀无意义，只保留任务描述正文。没有该前缀的历史/改名会话
+    // 侧栏空间窄、前缀无意义，只保留任务描述正文。没有该前缀的历史/改名会话
     // 原样显示；title 为空时回退 sessionLabel（保留目录名/displayTitle/id）。
     // 仅作用于显示文本，不改底层 session title、不影响上区 sessionLabel。
     function dispatchLabel(row, id) {
@@ -904,7 +896,7 @@ window.__ModuleLoader__.load({
         // rawTitle is the actual session title (no directory prefix) — used by the
         // rename dialog so editing never bakes "dir: " into the stored title.
         const rawTitle = (row.title && row.title.trim()) || row.displayTitle || id
-        // 外派会话只在下区「当前对话的外派对话」展示，不进上区对话列表——
+        // 外派会话只在助手对话行的子树里展示，不进上区对话列表——
         // 上区是纯助手/普通对话，避免点外派后上区多出一条、或误把它当主对话。
         // current 沿用上面按 retainedBy.mainView 推出的值，不引入新的全局状态。
         const isCurrent = id === current
@@ -974,14 +966,13 @@ window.__ModuleLoader__.load({
     }
 
     // Uniform header icons: one viewBox + stroke width for every glyph, so the
-    // new-session / add-workspace / settings / collapse buttons look the same size.
+    // add-workspace / settings / row-action buttons look the same size.
     function HeaderIcon({ kind }) {
       const common = {
         width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none',
         stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
         'aria-hidden': true, focusable: false,
       }
-      if (kind === 'new') return h('svg', common, h('path', { d: 'M8 3v10M3 8h10' }))
       if (kind === 'workspace') return h('svg', common,
         h('path', { d: 'M3 3h10v10H3z' }), h('path', { d: 'M8 5.5v5M5.5 8h5' }))
       if (kind === 'settings') return h('svg', common,
@@ -989,11 +980,6 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 5, cy: 4, r: 1.6, fill: 'currentColor', stroke: 'none' }),
         h('circle', { cx: 11, cy: 8, r: 1.6, fill: 'currentColor', stroke: 'none' }),
         h('circle', { cx: 7, cy: 12, r: 1.6, fill: 'currentColor', stroke: 'none' }))
-      if (kind === 'collapse') return h('svg', common, h('path', { d: 'M4 10l4-4 4 4' }))
-      if (kind === 'expand') return h('svg', common, h('path', { d: 'M4 6l4 4 4-4' }))
-      // Sidebar hide/show: same chevron family, rotated to point left/right.
-      if (kind === 'sidebar-hide') return h('svg', common, h('path', { d: 'M10 4L6 8l4 4' }))
-      if (kind === 'sidebar-show') return h('svg', common, h('path', { d: 'M6 4l4 4-4 4' }))
       // Row action icons (rename / archive / pin / unpin) — same visual box.
       if (kind === 'rename') return h('svg', common,
         h('path', { d: 'M11.5 2.5l2 2L6 12l-2.5.5L4 10z' }), h('path', { d: 'M10 4l2 2' }))
@@ -1319,14 +1305,13 @@ window.__ModuleLoader__.load({
       return { subscribe, getSnapshot, start }
     }
 
-    // --- Lower panel: read-only sessions bridge + cross-render ----------------
+    // --- Worker subtree: read-only sessions bridge ---------------------------
     // Data comes from dsh-assistant's soft-mounted GET /dsh-assistant-tasks/sessions
-    // behind a custom header. Same factory-scope single-flight / seq / abort
-    // trio as AssistantTaskStats, but bound to the currently selected session.
+    // behind a custom header. The fetch helper is shared; single-flight / seq /
+    // abort live per WorkerSubtree instance (see below) because the subtree is
+    // mounted under a conversation row, not in one fixed panel.
     const DISPATCH_SESSIONS_URL = '/dsh-assistant-tasks/sessions'
     const DISPATCH_SESSIONS_HEADER = 'x-dsh-assistant-sessions'
-    const dispatchSeq = { n: 0 }
-    const dispatchInFlight = { ctrl: null }
 
     async function fetchDispatchSessions(selectedId, signal) {
       try {
@@ -1345,83 +1330,48 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function DispatchPanel({ selectedId, selectedIdRef, isAssistant, registerClear,
-      sessions, statuses, archivedIds, lowerCollapsed, onToggleLower, dispatchLimit,
+    // Inline worker subtree: rendered directly under the assistant conversation
+    // row that is currently selected, so derived (dispatched) sessions appear as
+    // a tree under their parent instead of in a detached panel at the bottom.
+    // Data comes from dsh-assistant's soft-mounted
+    // GET /dsh-assistant-tasks/sessions behind a custom header. Single-flight is
+    // per instance via local refs — a shared module-level controller would make
+    // two subtrees abort each other.
+    function WorkerSubtree({ parentId, sessions, statuses, archivedIds, dispatchLimit,
       activeWorkerId, onOpenWorker }) {
       // Issue ④: sessions/statuses snapshots are subscribed ONCE in ActivityList
       // and passed down. A child re-renders together with its parent, so the
-      // cross-render result is byte-for-byte identical without two extra (s)=>s
-      // subscriptions here.
+      // cross-render result is identical without two extra (s)=>s subscriptions.
       const [workerIds, setWorkerIds] = React.useState([])
-      // Issue ②: monotonic nonce. clearNow() is invoked synchronously on every
-      // selection (row click / derived-current correction); bumping it here keeps
-      // the fetch effect running even when the same id is clicked again, so the
-      // just-cleared panel is never left in a false empty state.
       const [fetchNonce, setFetchNonce] = React.useState(0)
-      const seqRef = React.useRef(dispatchSeq)
-
-      // Registered with ActivityList: its row onClick calls this SYNCHRONOUSLY,
-      // before the async fetch, so old rows vanish in the same render frame and
-      // any in-flight response is invalidated before a new one is issued.
-      const clearNow = React.useCallback(() => {
-        seqRef.current.n += 1
-        if (dispatchInFlight.ctrl) {
-          try { dispatchInFlight.ctrl.abort() } catch {}
-          dispatchInFlight.ctrl = null
-        }
-        setWorkerIds([])
-        setFetchNonce((n) => n + 1)
-      }, [])
-      React.useEffect(() => {
-        if (typeof registerClear === 'function') registerClear(clearNow)
-        return () => { if (typeof registerClear === 'function') registerClear(null) }
-      }, [registerClear, clearNow])
+      const seqRef = React.useRef(0)
+      const ctrlRef = React.useRef(null)
 
       React.useEffect(() => {
-        // No selection / non-assistant session: pure blank, no request (§1.2).
-        if (!selectedId || !isAssistant) { setWorkerIds([]); return () => {} }
-        // Issue ③ (plan step 4(a)#4): collapsing the lower panel must abort.
-        // Changing lowerCollapsed first runs the previous effect's cleanup,
-        // which sets disposed=true and aborts any in-flight request; a late
-        // response is therefore discarded. Keep already-fetched ids so expanding
-        // restores the original rows (step 5), then the next run re-fetches.
-        if (lowerCollapsed) return () => {}
+        if (!parentId) { setWorkerIds([]); return () => {} }
         let disposed = false
-        const expectedSelectedId = selectedId
-        const seq = ++seqRef.current.n
-        if (dispatchInFlight.ctrl) { try { dispatchInFlight.ctrl.abort() } catch {} }
+        const seq = ++seqRef.current
+        if (ctrlRef.current) { try { ctrlRef.current.abort() } catch {} }
         const ctrl = new AbortController()
-        dispatchInFlight.ctrl = ctrl
+        ctrlRef.current = ctrl
         ;(async () => {
-          const data = await fetchDispatchSessions(expectedSelectedId, ctrl.signal)
-          if (dispatchInFlight.ctrl === ctrl) dispatchInFlight.ctrl = null
-          // Four gates: alive + newest seq + still this session + still assistant.
-          if (disposed || seq !== seqRef.current.n) return
-          if (expectedSelectedId !== (selectedIdRef && selectedIdRef.current)) return
-          if (!isAssistant) return
+          const data = await fetchDispatchSessions(parentId, ctrl.signal)
+          if (ctrlRef.current === ctrl) ctrlRef.current = null
+          // Two gates: alive + newest seq (a newer fetch for another parent wins).
+          if (disposed || seq !== seqRef.current) return
           setWorkerIds(data)
         })()
         return () => {
           disposed = true
           try { ctrl.abort() } catch {}
-          if (dispatchInFlight.ctrl === ctrl) dispatchInFlight.ctrl = null
+          if (ctrlRef.current === ctrl) ctrlRef.current = null
         }
-        // selectedIdRef is a stable ref (only its .current changes), kept in the
-        // deps so the gate closure always reads the latest value; fetchNonce is
-        // the explicit re-fetch trigger for repeated clicks on the same row (②).
-      }, [selectedId, isAssistant, selectedIdRef, fetchNonce, lowerCollapsed])
+      }, [parentId, fetchNonce])
 
-      // Auto-refresh the lower panel for background worker creation/termination.
-      // The fetch effect above is driven only by selection/click/collapse, so a
-      // worker created in the background never appears until the user interacts.
-      // Mirror AssistantTaskStats' visible-only 5s polling, but WITHOUT an
-      // initial tick: the effect above already runs once on mount, so an extra
-      // tick here would double-fetch. Only bump fetchNonce — the fetch effect
-      // above owns single-flight / seq gates / AbortController; this effect
-      // never aborts or issues a request itself.
-      const DISPATCH_POLL_MS = 5000
+      // Background worker creation/termination: visible-only 5s polling with NO
+      // initial tick (the fetch effect above already runs on mount). The tick
+      // only bumps the nonce; that effect owns single-flight / seq / abort.
       React.useEffect(() => {
-        if (!selectedId || !isAssistant || lowerCollapsed) return () => {}
         if (typeof document === 'undefined') return () => {}
         let timer = null
         const tick = () => setFetchNonce((n) => n + 1)
@@ -1430,25 +1380,21 @@ window.__ModuleLoader__.load({
             if (timer) { clearInterval(timer); timer = null }
           } else {
             tick()
-            if (!timer) timer = setInterval(tick, DISPATCH_POLL_MS)
+            if (!timer) timer = setInterval(tick, 5000)
           }
         }
-        if (!document.hidden) timer = setInterval(tick, DISPATCH_POLL_MS)
+        if (!document.hidden) timer = setInterval(tick, 5000)
         document.addEventListener('visibilitychange', onVisible)
         return () => {
           if (timer) { clearInterval(timer); timer = null }
           document.removeEventListener('visibilitychange', onVisible)
         }
-      }, [selectedId, isAssistant, lowerCollapsed])
-
-      // Non-assistant mode (or no selection yet) is pure blank: no rows, no
-      // empty-state text, no request (the effect above already skipped it).
-      if (!selectedId || !isAssistant) return null
+      }, [])
 
       const byId = (sessions && sessions.byId) || {}
       const archived = archivedIds || new Set()
       // 先收集全部有效外派行（带 updatedAt），按最后活动时间倒序排序后再按独立上限
-      // 截断——保证显示的是「最近活动」的 N 个，而不是接口返回顺序的前 N 个。
+      // 截断——显示的是「最近活动」的 N 个，而不是接口返回顺序的前 N 个。
       const allRows = []
       for (const id of workerIds) {
         if (typeof id !== 'string' || !id) continue
@@ -1463,38 +1409,21 @@ window.__ModuleLoader__.load({
         const state = awaiting ? 'awaiting' : (running ? 'ongoing' : (unread ? 'unread' : 'idle'))
         allRows.push({ id, state, label: dispatchLabel(row, id), updatedAt: row.updatedAt || 0 })
       }
-      // 下区外派列表排序：updatedAt 倒序、Id 字典序兜底（与上区静态 id 排序不同，保持原样）。
       allRows.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       const rows = allRows.slice(0, clampDispatchLimit(dispatchLimit))
 
-      return h('div', { 'data-enkeep-dispatch-panel': true },
-        h('div', { 'data-enkeep-dispatch-head': true },
-          h('span', null, '当前对话的外派对话'),
-          h('span', { 'data-enkeep-dispatch-count': true }, rows.length + ' 条'),
-          h('button', {
-            type: 'button',
-            'data-enkeep-dispatch-toggle': true,
-            'aria-expanded': !lowerCollapsed,
-            title: lowerCollapsed ? '展开外派对话' : '收起外派对话',
-            'aria-label': lowerCollapsed ? '展开外派对话' : '收起外派对话',
-            onClick: onToggleLower,
-          }, h(HeaderIcon, { kind: lowerCollapsed ? 'expand' : 'collapse' }))),
-        !lowerCollapsed && (rows.length
-          ? h('div', { 'data-enkeep-dispatch-list': true }, rows.map((it) =>
-              h('div', {
-                key: it.id,
-                'data-enkeep-dispatch-item': true,
-                'data-enkeep-dispatch-current': it.id === activeWorkerId ? true : undefined,
-              },
-                h('button', {
-                  type: 'button',
-                  'data-enkeep-dispatch-main': true,
-                  title: it.label,
-                  onClick: () => onOpenWorker(it.id),
-                },
-                  h('span', { 'data-enkeep-dispatch-dot': it.state }),
-                  h('span', { 'data-enkeep-dispatch-label': true }, it.label)))))
-          : h('div', { 'data-enkeep-dispatch-empty': true }, '当前对话暂无外派')))
+      if (!rows.length) return h('div', { 'data-enkeep-worker-empty': true }, '暂无外派对话')
+      return h('div', { 'data-enkeep-worker-list': true }, rows.map((it) =>
+        h('button', {
+          key: it.id,
+          type: 'button',
+          'data-enkeep-worker-item': true,
+          'data-enkeep-worker-current': it.id === activeWorkerId ? true : undefined,
+          title: it.label,
+          onClick: () => onOpenWorker(it.id),
+        },
+          h('span', { 'data-enkeep-worker-dot': it.state }),
+          h('span', { 'data-enkeep-worker-label': true }, it.label))))
     }
 
     /**
@@ -1856,20 +1785,15 @@ window.__ModuleLoader__.load({
     function ActivityList({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
       // 对话与工作区改为上下两段常驻显示（不再用 tab），选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
-      // 下区（当前对话的外派对话）独立收起态，不受上区结构影响。
-      const [lowerCollapsed, setLowerCollapsed] = React.useState(false)
-      // 下区唯一驱动源：selectedId。同步 ref 保证同一帧连点读到最新值；
-      // clearLower 由 DispatchPanel 注册，点击行时同步清空下区（防串数据第一道闸）。
+      // 外派子树唯一驱动源：selectedId。选中某个助手对话时，它的外派会话以
+      // 树形直接挂在该行下面，不再有独立的底部面板。同步 ref 保证同一帧连点
+      // 读到最新值；收起状态只对「当前选中的那一条」生效（换个对话即自动展开）。
       const [selectedId, setSelectedId] = React.useState(null)
       const selectedIdRef = React.useRef(null)
-      // 下区「当前外派」与 selectedId（助手对话）解耦：点击外派只改高亮、打开会话，
-      // 不动上区选中态也不清下区列表，保证在一个助手对话下能连续查看全部外派。
+      const [collapsedWorkersFor, setCollapsedWorkersFor] = React.useState(null)
+      // 外派高亮与 selectedId（助手对话）解耦：点击外派只改高亮、打开会话，
+      // 不动上区选中态也不收起子树，保证在一个助手对话下能连续查看全部外派。
       const [activeWorkerId, setActiveWorkerId] = React.useState(null)
-      const clearLowerRef = React.useRef(null)
-      const registerLowerClear = React.useCallback((fn) => { clearLowerRef.current = fn }, [])
-      const clearLower = () => {
-        if (typeof clearLowerRef.current === 'function') clearLowerRef.current()
-      }
       const [, setTick] = React.useState(0)
       const [hours, setHours] = React.useState(24)
       const [itemLimit, setItemLimit] = React.useState(DEFAULT_ITEM_LIMIT)
@@ -2094,19 +2018,45 @@ window.__ModuleLoader__.load({
       const TASK_DIR_PREFIX = 'da-task-'
       const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
       // 工作区 tab 始终可用：即使全部是任务目录（过滤后为空），+A/+S 与新增工作区入口仍保留。
-      const workspaceItems = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
+      const workspaceItemsRaw = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
+      // 排序：按工作区内「最近一条会话的最后活动时间」倒序（宿主注册表顺序是新建在前，
+      // 老工作区会沉到底，不符合使用习惯）。没有可用会话时间时退回工作区 createdAt，
+      // 最后用注册表原序兜底，保证同一秒内也能稳定排序。
+      const sessionById = sessions && sessions.byId ? sessions.byId : undefined
+      const workspaceActivityAt = (w) => {
+        let newest = 0
+        const ids = Array.isArray(w && w.sessionIds) ? w.sessionIds : []
+        for (const id of ids) {
+          const row = sessionById ? sessionById[id] : undefined
+          const at = row && row.updatedAt ? row.updatedAt : 0
+          if (at > newest) newest = at
+        }
+        if (newest > 0) return newest
+        const created = Date.parse(String(w && w.createdAt || ''))
+        return Number.isFinite(created) ? created : 0
+      }
+      const workspaceItems = workspaceItemsRaw
+        .map((w, index) => ({ w, index, at: workspaceActivityAt(w) }))
+        .sort((a, b) => (b.at - a.at) || (a.index - b.index))
+        .map((entry) => entry.w)
       // 工作区列表始终渲染（与对话列表上下并列）；即使过滤后为空也保留空态。
       const workspaceListNode = workspaceItems.length
         ? workspaceItems.map((w) => {
           const title = String(w && w.title || baseName(w && w.path))
-          return h('div', { key: w.workspaceId, 'data-enkeep-activity-workspace-row': true },
+          return h('div', {
+            key: w.workspaceId,
+            'data-enkeep-activity-workspace-row': true,
+            // 选中态挂在行容器上：背景由行容器绘制，和对话行（[data-enkeep-activity-item]）一致，
+            // 若挂在内部按钮上，hover 时按钮会让出 20px 给动作键，背景就短一截。
+            'data-selected': selectedWorkspaceId === w.workspaceId ? true : undefined,
+          },
             h('button', {
               type: 'button',
               'data-enkeep-activity-workspace': true,
-              'data-selected': selectedWorkspaceId === w.workspaceId ? true : undefined,
               title: String(w && w.path || ''),
               onClick: () => setSelectedWorkspaceId(w.workspaceId),
             },
+              // 工作区行没有状态点，标题直接顶到 8px 内边距，不补空白占位。
               h('span', { 'data-enkeep-workspace-label': true }, title)),
             h('div', { 'data-enkeep-activity-row-actions': true },
               h('button', {
@@ -2119,34 +2069,35 @@ window.__ModuleLoader__.load({
         })
         : h('div', { 'data-enkeep-activity-empty': true }, '暂无工作区')
 
-      // 助手模式判定：只读 selectedId 对应行的 agentPreset；字段缺失安全降级为非助手。
-      // Issue ④: derive from the (s)=>s sessions snapshot already subscribed above
-      // instead of opening a second useSessions subscription for the same store.
-      const selectedRow = sessions && sessions.byId ? sessions.byId[selectedId] : undefined
-      const isAssistant = !!(selectedRow && selectedRow.projectionValues && selectedRow.projectionValues.agentPreset === 'dsh-assistant-main')
-
-      // 点击行：同一事件内先同步更新 selectedId + 清空下区，再异步打开会话。
-      // openSession 的完成不写回任何下区状态（selectedId 是下区唯一驱动源）。
-      const onSelectRow = (id) => {
+      // 点击行：同一事件内先同步更新 selectedId，再异步打开会话。
+      // openSession 的完成不写回任何子树状态（selectedId 是子树唯一驱动源）。
+      // 助手行不画箭头键：再次点击同一行即收起/展开它的外派子树。
+      const onSelectRow = (id, options) => {
+        const assistant = !!(options && options.assistant)
+        const alreadySelected = id === (selectedId || groups.current)
         selectedIdRef.current = id
         setSelectedId(id)
-        setActiveWorkerId(null) // 换助手对话：旧外派高亮失效，等下区重取后按 current 重定
-        clearLower()
+        setActiveWorkerId(null) // 换助手对话：旧外派高亮失效，等子树重取后按 current 重定
+        if (assistant && alreadySelected) {
+          setCollapsedWorkersFor((prev) => (prev === id ? null : id))
+        } else {
+          setCollapsedWorkersFor(null)
+        }
         openSession(id)
       }
 
-      // 点击下区外派：只记高亮 + 打开会话；selectedId 保持不变、下区不清空。
+      // 点击子树外派行：只记高亮 + 打开会话；selectedId 保持不变、子树不收起。
       // openSession 会把主界面 current 切到 worker，下面的校正逻辑识别 worker 后不再
-      // 改写 selectedId，从而保住上区助手对话与整张外派列表。
+      // 改写 selectedId，从而保住上区助手对话与整棵子树。
       const onOpenWorker = (id) => {
         setActiveWorkerId(id)
         openSession(id)
       }
 
       // derived current 校正：只在 current 本身变化时介入。初始化（selectedId 为空）
-      // 以 current 为准；外部切换/retainedBy 变化走与点击相同的 清空→重设→重取 路径。
+      // 以 current 为准；外部切换/retainedBy 变化走与点击相同的 重设→重取 路径。
       // 例外：current 是外派 worker 会话时（点外派或从侧栏切到 worker），上区助手
-      // 对话与下区列表都保持不动，只把高亮同步到该 worker。
+      // 对话与整棵子树都保持不动，只把高亮同步到该 worker。
       const prevCurrentRef = React.useRef(undefined)
       React.useEffect(() => {
         const prev = prevCurrentRef.current
@@ -2163,7 +2114,6 @@ window.__ModuleLoader__.load({
         const adoptingInitial = !selectedIdRef.current
         const correctedExternally = prev !== undefined && prev !== groups.current && selectedIdRef.current !== groups.current
         if (!adoptingInitial && !correctedExternally) return
-        clearLower()
         selectedIdRef.current = groups.current
         setSelectedId(groups.current)
       }, [groups.current])
@@ -2197,15 +2147,19 @@ window.__ModuleLoader__.load({
               h('strong', null, '对话'),
               h('span', { 'data-enkeep-section-count': true }, `${items.length} 个`)),
             items.length
-            ? items.map((it) =>
+            ? items.map((it) => {
+              const isSelectedRow = it.id === (selectedId || groups.current)
+              // 只有助手模式会话才有外派子树；不画箭头键，靠再次点击该行收起/展开。
+              const isAssistantRow = it.countKind === 'dispatch'
+              const treeOpen = isAssistantRow && isSelectedRow && collapsedWorkersFor !== it.id
+              return h('div', { key: it.id, 'data-enkeep-activity-group': true },
                 h('div', {
-                  key: it.id,
                   'data-enkeep-activity-item': true,
                   'data-enkeep-pinned': it.pinned ? true : undefined,
-                  // 单一高亮源：优先 selectedId（下区驱动的助手对话），未选时退回 current。
+                  // 单一高亮源：优先 selectedId（子树驱动的助手对话），未选时退回 current。
                   // 不用 OR —— 从侧栏切到另一个助手而 openSession 未落地时，OR 会让旧 current
                   // 与新 selectedId 同帧双高亮；单一源始终只亮一行。
-                  'data-enkeep-current': it.id === (selectedId || groups.current) ? true : undefined,
+                  'data-enkeep-current': isSelectedRow ? true : undefined,
                 },
                   h('button', {
                     type: 'button',
@@ -2213,9 +2167,10 @@ window.__ModuleLoader__.load({
                     // tooltip 与高亮同源：点外派后 mainView 是 worker，被驱动的助手标
                     // 「外派来源对话」，真正 mainView 的助手才标「当前对话」。
                     title: it.label + (it.awaiting ? '（等待互动）' : '')
-                      + (it.id !== (selectedId || groups.current) ? ''
+                      + (!isSelectedRow ? ''
                         : (it.current ? '（当前对话）' : '（外派来源对话）')),
-                    onClick: () => onSelectRow(it.id),
+                    'aria-expanded': isAssistantRow ? treeOpen : undefined,
+                    onClick: () => onSelectRow(it.id, { assistant: isAssistantRow }),
                   },
                     h('span', { 'data-enkeep-dot': it.state }),
                     h('span', { 'data-enkeep-activity-label': true }, it.label),
@@ -2255,7 +2210,20 @@ window.__ModuleLoader__.load({
                       title: it.pinned ? '取消置顶' : '置顶',
                       'aria-label': it.pinned ? '取消置顶' : '置顶',
                       onClick: (e) => { e.stopPropagation(); togglePin(it.id) },
-                    }, h(HeaderIcon, { kind: it.pinned ? 'unpin' : 'pin' })))))
+                    }, h(HeaderIcon, { kind: it.pinned ? 'unpin' : 'pin' })))),
+                // 外派子树直接挂在这一行下面（不再是底部的独立面板）。
+                treeOpen
+                  ? h(WorkerSubtree, {
+                    parentId: it.id,
+                    sessions,
+                    statuses,
+                    archivedIds: archived,
+                    dispatchLimit,
+                    activeWorkerId,
+                    onOpenWorker,
+                  })
+                  : null)
+            })
               : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
           // 下段：工作区（排除派任务目录），段标题右侧保留新建工作区与设置入口。
           h('section', { 'data-enkeep-section': 'workspaces' },
@@ -2280,24 +2248,6 @@ window.__ModuleLoader__.load({
                   onClick: runAction(openSettings),
                 }, h(HeaderIcon, { kind: 'settings' })))),
             workspaceListNode)),
-        h(DispatchPanel, {
-          selectedId,
-          selectedIdRef,
-          isAssistant,
-          registerClear: registerLowerClear,
-          // Issue ④: pass the already-subscribed snapshots down; DispatchPanel
-          // no longer opens its own broad (s)=>s subscriptions.
-          sessions,
-          statuses,
-          archivedIds: archived,
-          lowerCollapsed,
-          onToggleLower: () => setLowerCollapsed((v) => !v),
-          // 下区外派独立上限（ActivityList 已订阅 dispatchItemLimit）。
-          dispatchLimit,
-          // 当前外派高亮 + 点击处理：不动 selectedId、不清空下区列表。
-          activeWorkerId,
-          onOpenWorker,
-        }),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
@@ -3491,7 +3441,7 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '外派列表最多显示（1~200）'),
             numInput('dispatchItemLimit', 1, 200, dispatchLimit),
-            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '下区「当前对话的外派对话」独立上限（默认 10，与上方会话数互不影响）')))
+            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '外派子树每条父对话的显示上限（默认 10，与上方会话数互不影响）')))
       } else {
         pane = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
           h('div', { style: { fontWeight: 600 } }, '显示与快捷栏'),

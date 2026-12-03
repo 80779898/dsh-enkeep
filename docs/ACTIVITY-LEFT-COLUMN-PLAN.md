@@ -676,3 +676,51 @@ AppFrame(root)                          ← 宿主，不动
 - 收窄态（55px rail）：`[data-enkeep-new-row]` 与 `[data-enkeep-section-head]` 一并隐藏，只留状态点行，与官方 rail 行为一致。
 
 验证（无头 Edge，强刷，不重启宿主；安装副本 SHA256 == 源码 `D02E3540…`）：Enkeep 模式 `newLabels=["+A 助手对话","+S 标准对话"]`、两段 `对话 15 个 / 工作区 270 个`、`officialNewSessionVisible=false`、`oldToggle=false`；官方模式官方新建行与面板行恢复、我们整块卸载；收窄后新入口 0×0；无 pageerror。
+
+---
+
+## 12. 执行修订四：外派列表改为对话行内子树
+
+**触发**：助手会话的派生（外派）会话原本集中在工作区下方的 `DispatchPanel` 里，只有「当前选中对话」一个视角。翻列表时看到一堆 `da-task-xxxx`，不知道各自属于哪个助手对话；选中别的行面板又整块消失，像是一个旁挂的调试列表。
+
+**方案（采用对话行内联树，而不是另开侧栏面板）**
+
+| 备选 | 取舍 |
+|---|---|
+| 行内子树（采用） | 父子关系直接可见；与对话列表同一滚动容器、同一套行样式；只对助手行生效，普通会话零改动 |
+| 另开一列/抽屉 | 需要新占用官方座位，冲突面大，且与 ds-bot 结构不一致 |
+| 保留底部面板 + 分组 | 关系仍要靠文字辨认，等于没解决 |
+
+**落地**
+
+- `WorkerSubtree({ parentId, sessions, statuses, archivedIds, dispatchLimit, activeWorkerId, onOpenWorker })` 取代 `DispatchPanel`：每个实例自带 `seqRef` 与 `ctrlRef`（`AbortController`）做单飞与取消，多行同时展开互不打断；可见且展开时 5s 轮询。
+- 行渲染外层包 `[data-enkeep-activity-group]`，选中助手行即展开：`treeOpen = isAssistantRow && isSelectedRow && collapsedWorkersFor !== it.id`。
+- 展开/收起不设箭头键（用户要求「不要显示前面的箭头」）：再次点击同一助手行即切换，`onSelectRow(id, { assistant })` 负责在 `collapsedWorkersFor` 上记 `id` / `null`；行按钮保留 `aria-expanded`（仅助手行）供读屏与自动化断言。
+- 子树样式：`[data-enkeep-worker-list]` 左缩进 12px、**不画竖线**（窄列里缩进 + 12px 小字 + 状态点已足够表达层级），子行 `[data-enkeep-worker-item]` 12px 字号、6px 状态点（ongoing 绿脉冲 / awaiting 空心橙 / unread 橙 / idle 灰）、当前项 inset 2px 绿条；背景始终画在子行自身，hover 不改变行宽。子行文字 x≈54，父行 x=48，差 6px。
+- 打开外派会话用 `onOpenWorker`（`openSession` + `setActiveWorkerId`），**不**改写 `selectedId`；`isAssistantWorkerSession` 命中时限制层校正 effect 保持父行选中，子行以 `[data-enkeep-worker-current]` 高亮。
+- 删除随之冗余的管线：`lowerCollapsed` / `clearLower` / `registerLowerClear` / `clearLowerRef` 及两处调用、模块级 `dispatchSeq` / `dispatchInFlight` 单例、底部面板的折叠键与 head 计数。
+
+**验证**（无头 Edge，强刷，不重启宿主；安装副本 SHA256 == 源码 `1AB0352F…`）
+
+| 场景 | 结果 |
+|---|---|
+| 初始 | 共 15 行；助手行与普通行外观一致（无箭头、无占位） |
+| 选中助手行 | 子树展开：list `{x39,w229}`、子行 `{x46,w222,h24}`；父行仍 244×26；`scrollWidth 268 == clientWidth 268`；`aria-expanded=true` |
+| 再点同一行 | 子树卸载、`aria-expanded=false`；第三次点恢复 |
+| 点外派会话 | 打开该会话，父行保持选中，子行 `current` 高亮 |
+| 点普通会话行 | 无 `aria-expanded`，无子树 |
+| 收窄态 | 子树隐藏，rail 仅留状态点 |
+| 错误 | 无 pageerror |
+
+注：现有 4 个助手会话的 `/dsh-assistant-tasks/sessions` 均返回空列表，树的渲染用桩数据（真实 `da-worker-*` id）验证，接口本身此前已单独验证过。
+
+**子树缩进的四种候选（最终选 A）**
+
+| 方案 | 做法 | 子行文字 x | 取舍 |
+|---|---|---|---|
+| A（采用） | 无竖线、12px 缩进、12px 小字 + 状态点 | ≈54（父行 48） | 干净、窄列省空间；层级靠字号与轻缩进，多子行时略弱 |
+| B | 无竖线、完全不缩进 | 48 | 最整齐，但长标题时容易看成同级 |
+| C | 保留 1px 竖线、缩进 12px | ≈52 | 从属感最强，代价是多一根线与约 2px 空间 |
+| D | 浅色圆角底块（引用块式） | 48 | 分组最直观，但和 hover 背景互相打架，需额外状态 |
+
+选 A 的依据：用户实测「没有竖线了、距离还可以」；244px 列宽下竖线属于第四种冗余信号（缩进、字号、状态点已足够）。

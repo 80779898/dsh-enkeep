@@ -71,3 +71,39 @@
 - 删除键原来走 `data-enkeep-reveal`（常驻占位 + opacity 显隐），会挤压标题；改为与对话行同构的 `[data-enkeep-activity-row-actions]`（`display:none`，`[data-enkeep-activity-workspace-row]:hover/:focus-within` 才 `inline-flex`），并删除 `data-enkeep-workspace-actions` / `data-enkeep-reveal*` 三项 CSS。
 - 行容器去掉 `padding-right:4px`（改由动作容器自己留 4px），与对话行像素一致。
 - 验证（无头 Edge，安装副本 == 源码 `E446B6D7…`）：`[data-enkeep-workspace-count]` 计数 0；行默认 `actionsDisplay=none`、行宽 244 高 26、标题 228 全宽；hover 后动作出现（20×20）但行宽/行高不变、标题收窄到 204；点删除键弹出「删除工作区」确认且不选中该行；pageerror 0。
+
+## 修订六：工作区行 hover 背景与对话行对齐
+
+- 现象：鼠标移到工作区行上，高亮背景右端比对话行短一截。
+- 根因（不是行宽问题）：背景被画在内部按钮 `[data-enkeep-activity-workspace]` 上（`x24 w220`），hover 时按钮要让出 24px 给删除键，背景跟着缩；对话行 `[data-enkeep-activity-item]` 的背景画在行容器上（`x24 w244`），动作键是绝对定位于行内，所以背景始终铺满。实测两侧行容器都是 244×26、radius 6，行宽本来就一致。
+- 修复：`data-selected` 上移到 `[data-enkeep-activity-workspace-row]`，hover / selected 背景规则改挂行容器，删除按钮上的两条背景规则；按钮保持 `background:transparent`。
+- 曾试过给工作区行补 16px 前导占位以对齐对话行标题的 x48，因工作区行没有状态点、纯空白无意义，已撤销；工作区标题维持 x32（行 24 + 内边距 8）。
+- 验证（无头 Edge `enkeep-audit.mjs`）：IDLE `hoverBg transparent`、`convRow {x24,w244,h26}` == `wsRow {x24,w244,h26}`、`overflow sw268 cw268`；HOVER `hoverBg rgb(255,255,255)` 且行仍 244×26、`actionsDisplay flex`；点击某行 `selected:true`、`selectedBg rgb(255,255,255)`、行仍 244×26；收窄 `railW 55`、行高 10；删除键可见；pageerror 0。
+
+## 修订七：工作区列表按最近活跃排序
+
+- 原状：直接吃宿主注册表顺序（`workspaceIds`，新建插到数组头，迁移时按组内最新会话重排），呈现为「新的在上、老的沉底」，`enkeep_trade`（133 会话）排在 `llmdown` 前后、`.dsh` 垫底，看起来是乱的。实测渲染顺序与 `workspace.json` 的 `workspaceIds` 逐项相同，确认插件未做任何排序。
+- 新规则：工作区内所有会话取 `sessions.byId[id].updatedAt` 的最大值（与对话列表 `selectActivity` 排序用的是同一字段），倒序；没有可用会话时间时退回工作区 `createdAt`；最后用注册表原序兜底，保证同毫秒也稳定。
+- 实现：`workspaceItemsRaw`（过滤 `da-task-`）→ `.map((w, index) => ({ w, index, at }))` → `.sort((a, b) => (b.at - a.at) || (a.index - b.index))` → `.map(entry => entry.w)`；仍随 `useSessions` 订阅实时重排。
+- 验证（无头 Edge）：排序前后 DOM 顺序确实变化——旧 `dsh-enkeep, quant_learning, enkeep_trade_rl, …`，新 `dsh-enkeep, enkeep_trade, .dsh, enkeep_trade_tiaojiandan, enkeep_trade_rl, enkeep_ai, fuke, quant_learning, enkeep-web, ek-trade-cxx, ek_im, ek-movie, both-trader, mini_o, llmdown, user, 发票`；`pageerror 0`。用会话目录 mtime 独立复算的顺序与渲染顺序同向（差异来自 `updatedAt` 是会话记录时间、不是文件 mtime）。
+
+## 修订八：外派列表从底部面板改为行内子树
+
+- 触发：外派（派生）会话原本集中在工作区下方的 `DispatchPanel`，与「哪个对话派生的」这层关系断开，翻列表时对不上号。
+- 方案：删掉底部面板，把子树挂到派生它的那个助手对话行下面。选中助手行即展开；**再次点击同一行可收起/展开**（不画箭头键，见修订九）；点子树里的外派会话直接打开它，父行保持选中并高亮该子行，避免「打开子会话后树消失」。
+- 实现：`WorkerSubtree({ parentId, … })` 取代 `DispatchPanel`，每个实例自带 `seqRef` / `ctrlRef`（`AbortController`）单飞与 5s 轮询，多行展开互不打断；行渲染外层加 `[data-enkeep-activity-group]`，`treeOpen = isAssistantRow && isSelectedRow && collapsedWorkersFor !== it.id`；`data-enkeep-dispatch-*` CSS 整段替换为 `[data-enkeep-worker-*]`（左侧 12px 缩进、无竖线、6px 状态点、当前项 inset 绿条）。
+- 随之删除的冗余管线：`lowerCollapsed` / `clearLower` / `registerLowerClear` / `clearLowerRef` 与两处调用、模块级 `dispatchSeq` / `dispatchInFlight` 单例、底部面板的折叠键与 head 计数。
+- 验证（无头 Edge，安装副本 == 源码 SHA256 `1AB0352F…`）：共 15 行；选中后子树 `{x39,w229}`、子行 `{x46,w222,h24}`、父行仍 244×26、`scrollWidth 268 == clientWidth 268`；收起 → 子树卸载、再展开恢复；点外派会话（`da-worker-*`）父行保持选中、子行 `current` 高亮；收窄态子树隐藏；无 pageerror。真实接口对现有 4 个助手会话均返回空列表，树渲染用桩数据（真实 `da-worker-*` id）验证。
+
+## 修订九：去掉行首箭头，改为点击整行收起/展开
+
+- 触发：行首箭头（caret）在窄列里占位显眼、影响观感，用户要求「不要显示前面的箭头，只要对话上点击显示和隐藏切换即可」。
+- 实现：删除 `[data-enkeep-worker-caret]` 按钮及其 CSS（含收窄态隐藏规则）；`onSelectRow(id, { assistant })` 增加折叠语义——点已选中的助手行时 `collapsedWorkersFor` 在 `id` / `null` 之间切换，点别的行重置为展开；`[data-enkeep-activity-main]` 保留 `aria-expanded`（仅助手行）供读屏与自动化断言。
+- 连带清理：`HeaderIcon` 中已无引用的 `collapse` / `expand` / `new` / `sidebar-hide` / `sidebar-show` 五个分支删除，只留实际在用的 workspace / settings / rename / archive / pin / unpin。
+- 验证（无头 Edge，安装副本 == 源码 SHA256 `229BB9D2…`）：`[data-enkeep-worker-caret]` 计数 0，行内只剩 3 个动作键图标；选中助手行 `aria-expanded=true`、子树 1 行；再点同一行 → `false`、子树卸载；第三次点 → `true`、子树恢复；点普通会话行 → `aria-expanded` 消失、子树不在；行内标题 x 坐标 48 不变（缩进只作用于子行）；无 pageerror。
+
+## 修订十：子树去掉竖线、缩进收到 12px
+
+- 触发：用户反馈「点开有一个竖线，派生列表感觉前面空的距离有点多」。原样式是 `margin-left:15px + padding-left:6px + border-left 1px`，子行文字落在 x≈68，比父行文字 x=48 右移 20px，在 244px 的列宽里既显远又多一根线。
+- 改法：删 `border-left`，`margin-left` 15→12px、`padding-left` 6→0，子行 `gap` 8→6、`padding` 8→6px；子行文字落在 x≈54（比父行多 6px），层级改由「12px 小字 + 状态点 + 轻微缩进」表达。
+- 取舍：曾考虑保留竖线（更有从属感）与完全不缩进（更整齐），最终按用户观感选「无线 + 6px」，理由见计划 §12 的方案对比。
