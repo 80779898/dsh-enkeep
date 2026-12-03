@@ -596,3 +596,23 @@ AppFrame(root)                          ← 宿主，不动
 | `sidebar` 单座 + children 声明 + injectProps 注册样板 | **Step 1（直接照抄）** | [ui-sidebar/lib/client.js:487](C:\Users\mason\AppData\Roaming\npm\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-client-ui-sidebar\lib\client.js#L487-L520) |
 
 **不抄**：ds-bot 关闭 `ui-settings-general` 自建设置壳（与本计划 R2 冲突）；它「盖一层再让位」的补偿链路（我们靠抢占单座直接覆盖，只在 D-2 选形态 2 时才需要）；它的 `localStorage('ds-bot:surface')` 模式存储（我们用单一 `Config.sidebarMode`，避免双份状态）；`verifySidebar/remount` 冷启动补丁（单座场景用不上，仅在实测出现漏挂载时再补）。
+
+---
+
+## 9. 执行修订（实现阶段）：改为 shadow 子座位结构
+
+**触发**：按本计划 Step 1 抢占 `sidebar` 单座实现后，出现两个真实缺陷：
+
+1. 声明 `children: { 'sidebar.settings': … }` 抛 `slot "sidebar.settings" is already declared (by an entry in "sidebar")`，插件启动失败（`web boot: 1 entry did not activate`）；
+2. 去掉该声明后启动恢复，但官方外壳的 `renderSlot` 不是自动注入的 prop，`renderSlot is not a function` 崩溃。
+
+**原因**：dsh-bot 的真实结构并不抢占 `sidebar` 本体。它只 `shadow()` 子座位——`sidebar.workspaces`、`sidebar.brand.mark`、`sidebar.brand.name`、`sidebar.footer.action`、`settings.trigger`、`settings.launcher`、`shell.overlay`——并把面板行用 CSS（`nav[class*="_panelList"]`）隐藏；模式切换就是这批注册的 mount / dispose。本计划 §2.7 抄了它的 `groupsFor/surfaceGroups`，却把「占谁的座位」这一步做成了抢占父座，属于抄错层级。
+
+**修订后的实现（已落地）**
+
+- 只 shadow `sidebar.workspaces` 一个子座位，`priority` 用 `freePriority(entries('sidebar.workspaces'), -100)`；
+- 官方外壳原样保留：顶部收窄/显宽、底部设置按钮、宽度 clamp、收放动画全部原生，**不再移植任何官方按钮**（原 Step 2 的按钮移植要求由此自然满足）；自绘 header/footer/rail、Windows 标题栏补位等代码全部删除；
+- 面板行改为 `html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important}`，随模式挂/撤；
+- 模式切换仍由 `Config.sidebarMode` 单一状态源驱动；官方模式下额外注册一个 `sidebar.footer.action` 的「E」按钮，避免切过去后无路可回（该值会写进 profile 的 patch 层，刷新后仍生效）。
+
+**验证**（无头 Edge + playwright，页面强刷，不重启宿主）：Enkeep 模式 `[data-enkeep-sidebar]` 挂载、面板行 `display:none`、活动列表 313 个节点；点「官方」后本组件卸载、面板行恢复可见、footer 出现「E」；点「E」回到 Enkeep；刷新后仍为 Enkeep；全程无 console error / pageerror。

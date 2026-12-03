@@ -29,3 +29,12 @@
 
 - `npm pack --dry-run`、`dsh plugin add`、宿主重启：用户授权边界明确禁止，未执行。
 - 已安装 profile 的 `cordis.patch.yml` 仍为旧配置（`showLauncher` 等）；本轮只改工作区文件，未改 profile，需在授权安装时同步。
+
+## 修订：改为 shadow 子座位结构（见计划 §9）
+
+- 触发：抢占 `sidebar` 单座导致 `slot "sidebar.settings" is already declared` 启动失败；移除声明后又因官方外壳的 `renderSlot` 不自动注入而崩溃。
+- 结论：dsh-bot 从不占 `sidebar` 本体，只 shadow 子座位。实现改为只 shadow `sidebar.workspaces`，官方外壳（收窄/显宽、设置按钮、宽度、动画）全部原生保留，不再移植任何官方按钮。
+- 面板行用 `html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important}` 随模式挂/撤；官方模式额外提供 `sidebar.footer.action` 的「E」按钮切回 Enkeep（值写入 profile patch 层，刷新后仍生效）。
+- Step 2 / Step 4 / Step 5 / Step 8 的自绘外壳、footer `renderSlot`、rail 与 Windows/macOS 补位代码随本次修订删除。
+- 验证：无头 Edge 强刷（不重启宿主）——Enkeep 模式挂载、面板行隐藏、活动列表 313 节点；点「官方」→ 卸载、面板行恢复、出现「E」；点「E」→ 回到 Enkeep；刷新后仍 Enkeep；无 console error / pageerror。
+- 注意：实施期曾直接把源码复制到已安装 profile 用于诊断崩溃；最终以 `npm pack` + `dsh plugin` 安装覆盖为准，安装副本必须等同于安装包。

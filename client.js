@@ -117,13 +117,17 @@ window.__ModuleLoader__.load({
       'min-height:28px;padding:0 2px 2px;user-select:none;}',
       '[data-enkeep-sidebar-title]{flex:1 1 auto;min-width:0;overflow:hidden;',
       'text-overflow:ellipsis;white-space:nowrap;font-weight:600;}',
-      '[data-enkeep-sidebar-mode],[data-enkeep-sidebar-toggle]{',
+      '[data-enkeep-sidebar-mode],[data-enkeep-sidebar-expand]{',
       'border:0;background:transparent;color:inherit;cursor:pointer;flex:none;',
-      'width:26px;height:26px;border-radius:6px;padding:0;font-size:11px;',
-      'display:inline-flex;align-items:center;justify-content:center;}',
-      '[data-enkeep-sidebar-mode]:hover,[data-enkeep-sidebar-toggle]:hover{',
-      'background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-sidebar-footer]{flex:none;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l3);}',
+      'height:22px;padding:0 7px;border-radius:6px;font-size:11px;line-height:22px;',
+      'font-weight:500;display:inline-flex;align-items:center;justify-content:center;}',
+      '[data-enkeep-sidebar-mode]:hover,[data-enkeep-sidebar-expand]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-sidebar-expand]{width:28px;height:28px;margin:0 auto;padding:0;}',
+      // 官方模式下常驻的“切回 Enkeep 左栏”按钮（挂在官方 footer 动作列表里）。
+      '[data-enkeep-restore]{border:0;background:transparent;color:inherit;cursor:pointer;',
+      'width:26px;height:26px;border-radius:6px;padding:0;font-size:11px;font-weight:600;',
+      'display:inline-flex;align-items:center;justify-content:center;flex:none;}',
+      '[data-enkeep-restore]:hover{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
       'flex:1 1 auto;min-height:0;}',
       '[data-enkeep-activity-scroll]{flex:1 1 auto;min-height:0;overflow:auto;',
@@ -147,14 +151,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
-      // 桌面壳：frame 已为 Windows 标题栏留出 padding，这里不重复避让；
-      // Windows 收起后侧栏列宽为 0，展开键要像官方一样固定在标题栏里。
-      'html[data-windows-titlebar] [data-sidebar-collapsed] [data-enkeep-sidebar-toggle]{',
-      'position:fixed;left:12px;top:calc((var(--dsh-windows-titlebar-height) - 28px) / 2);',
-      'z-index:30;width:28px;height:28px;background:var(--dsw-alias-bg-layer-2, transparent);',
-      '-webkit-app-region:no-drag;}',
-      // macOS 收起态由 AppFrame 的 shell.leading 承担展开键。
-      'html[data-platform=darwin]:has([data-shell-leading]) [data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-toggle]{display:none;}',
+      // 官方侧栏外壳保留：收窄/显宽与底部设置按钮都是原生的，我们不重画。
+      // 只隐藏全局面板行，做法与 ds-bot 一致（`nav[class*="_panelList"]` 是
+      // 官方 SidebarRoot CSS Module 的面板行容器）。
+      'html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important;}',
       // 下区面板（当前对话的外派对话）：视觉沿用活动区变量，选择器与上区完全隔离。
       '[data-enkeep-dispatch-panel]{display:flex;flex-direction:column;',
       'border-top:1px solid var(--dsw-alias-border-l3);padding-top:6px;margin-top:2px;}',
@@ -3188,31 +3188,31 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function EnkeepSidebarRoot({ collapsed, renderSlot, toggleSidebar, setSidebarMode, shortcutHint, actions, form, useSessions, useSessionStatus, useWorkspaces }) {
-      const wide = !collapsed
-      const label = wide ? '收窄侧边栏' : '展开侧边栏'
+    // Left column surface. We shadow ONE child seat — `sidebar.workspaces` — and
+    // leave the official sidebar shell in place, exactly like ds-bot does. The
+    // native collapse/widen control at the top and the native settings control at
+    // the bottom stay official, so nothing has to be transplanted or re-drawn.
+    function EnkeepWorkspaces({ wide, expandSidebar, setSidebarMode, actions, form, useSessions, useSessionStatus, useWorkspaces }) {
       return h('div', {
         'data-enkeep-sidebar': true,
-        'data-collapsed': collapsed ? true : undefined,
+        'data-collapsed': wide ? undefined : true,
       },
         h('div', { 'data-enkeep-sidebar-header': true },
-          h('span', { 'data-enkeep-sidebar-title': true }, wide ? '对话' : 'E'),
-          wide ? h('button', {
+          h('span', { 'data-enkeep-sidebar-title': true }, '活动'),
+          h('button', {
             type: 'button',
             'data-enkeep-sidebar-mode': true,
             title: '切换到官方侧栏',
             'aria-label': '切换到官方侧栏',
             onClick: () => setSidebarMode('official'),
-          }, '官方') : null,
-          h('button', {
-            type: 'button',
-            'data-enkeep-sidebar-toggle': true,
-            title: label,
-            'aria-label': label,
-            'aria-expanded': wide,
-            'aria-keyshortcuts': shortcutHint && shortcutHint.aria,
-            onClick: toggleSidebar,
-          }, h(HeaderIcon, { kind: wide ? 'sidebar-hide' : 'sidebar-show' }))),
+          }, '官方')),
+        !wide ? h('button', {
+          type: 'button',
+          'data-enkeep-sidebar-expand': true,
+          title: '展开侧边栏',
+          'aria-label': '展开侧边栏',
+          onClick: () => { if (typeof expandSidebar === 'function') expandSidebar() },
+        }, h(HeaderIcon, { kind: 'sidebar-show' })) : null,
         h(ActivityList, {
           form,
           useSessions, useSessionStatus, useWorkspaces,
@@ -3225,49 +3225,79 @@ window.__ModuleLoader__.load({
           archiveSession: actions.archiveSession,
           renameSession: actions.renameSession,
           deleteWorkspace: actions.deleteWorkspace,
-        }),
-        h('div', { 'data-enkeep-sidebar-footer': true },
-          renderSlot('sidebar.settings', { wide })))
+        }))
     }
 
-    // Config-driven double mode (mechanism copied from ds-bot surface groups,
-    // simplified to one group and one state source: our volatile Config field).
-    function createSidebarSurface(ctx, form, actions, shortcutHint) {
+    // Config-driven double mode. The mechanism is ds-bot's: registering into a
+    // child seat shadows it while mounted, and the official content comes back as
+    // soon as the registration is disposed. Our single state source is the
+    // volatile `sidebarMode` config field.
+    function createSidebarSurface(ctx, form, actions) {
       const readMode = () => {
         const value = form.getSnapshot().value || {}
         return value.sidebarMode === 'official' ? 'official' : 'enkeep'
       }
       let mode = readMode()
       let stopSlot = null
+      let stopRestore = null
       const freePriority = (entries, priority) => {
         const taken = entries.map((entry) => (entry.options && entry.options.priority !== undefined ? entry.options.priority : 0) - 1)
         return Math.min(priority, ...taken)
       }
       const mount = () => {
-        stopSlot = ctx.slots.inject('sidebar', () => ctx.slots.register({
-          name: 'sidebar',
-          priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries('sidebar') : [], -100),
-          children: {
-            'sidebar.settings': { kind: 'single', scope: 'root' },
-          },
-          inject: () => ({
-            form,
-            toggleSidebar: () => {
-              const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined
-              if (layout && typeof layout.toggleSidebar === 'function') layout.toggleSidebar()
-            },
-            setSidebarMode: setMode,
-            shortcutHint,
-            actions,
-          }),
-        }, EnkeepSidebarRoot))
+        document.documentElement.setAttribute('data-enkeep-surface', '')
+        stopSlot = ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
+          name: 'sidebar.workspaces',
+          priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries('sidebar.workspaces') : [], -100),
+          inject: () => ({ form, setSidebarMode: setMode, actions }),
+        }, (props) => h(EnkeepWorkspaces, {
+          wide: props.wide !== false,
+          expandSidebar: props.expandSidebar,
+          form: props.form,
+          setSidebarMode: props.setSidebarMode,
+          actions: props.actions,
+          useSessions: props.useSessions,
+          useSessionStatus: props.useSessionStatus,
+          useWorkspaces: props.useWorkspaces,
+        })))
+      }
+      const unmount = () => {
+        document.documentElement.removeAttribute('data-enkeep-surface')
+        if (stopSlot === null) return
+        const stop = stopSlot
+        stopSlot = null
+        stop()
+      }
+      // Official mode is persisted, so it needs its own way back: a footer action
+      // (additive list seat of the official shell) that flips the config again.
+      const mountRestore = () => {
+        if (stopRestore !== null) return
+        stopRestore = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'enkeep-restore',
+          order: 10,
+          inject: () => ({ setSidebarMode: setMode }),
+        }, ({ setSidebarMode }) => h('button', {
+          type: 'button',
+          'data-enkeep-restore': true,
+          title: '切回 Enkeep 左栏',
+          'aria-label': '切回 Enkeep 左栏',
+          onClick: () => setSidebarMode('enkeep'),
+        }, 'E')))
+      }
+      const unmountRestore = () => {
+        if (stopRestore === null) return
+        const stop = stopRestore
+        stopRestore = null
+        stop()
       }
       const reconcile = () => {
-        if (mode === 'enkeep' && stopSlot === null) mount()
-        else if (mode !== 'enkeep' && stopSlot !== null) {
-          const stop = stopSlot
-          stopSlot = null
-          stop()
+        if (mode === 'enkeep') {
+          unmountRestore()
+          if (stopSlot === null) mount()
+        } else {
+          unmount()
+          mountRestore()
         }
       }
       function setMode(next) {
@@ -3298,14 +3328,12 @@ window.__ModuleLoader__.load({
         setMode,
         dispose() {
           off()
-          if (stopSlot) {
-            const stop = stopSlot
-            stopSlot = null
-            stop()
-          }
+          unmount()
+          unmountRestore()
         },
       }
     }
+
 
     // --- Settings UI: side tab bar, one independent config page per feature ---
     // Both the center panel (gear "设置" / plugin detail) and the global settings
@@ -3526,19 +3554,12 @@ window.__ModuleLoader__.load({
         }
 
         // (3) Left column surface + last-prompt dock. The floating shell.overlay
-        // strip is gone; our sidebar occupant owns the activity list instead.
+        // strip is gone; we shadow the official `sidebar.workspaces` seat instead
+        // (ds-bot structure) and keep the official sidebar shell untouched.
         ctx.effect(() => {
           const stopStyle = installActivityStyle()
           const actions = createEnkeepActions(ctx)
-          const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined
-          let shortcutHint
-          try {
-            const row = shortcuts && shortcuts.catalog && typeof shortcuts.catalog.getSnapshot === 'function'
-              ? shortcuts.catalog.getSnapshot().find((r) => r.id === 'sidebar.left.toggle')
-              : undefined
-            if (row) shortcutHint = { aria: row.aria }
-          } catch (e) { shortcutHint = undefined }
-          const surface = createSidebarSurface(ctx, form, actions, shortcutHint)
+          const surface = createSidebarSurface(ctx, form, actions)
           // Last-prompt bar stays in the additive dock slot — do not remove.
           const stopDock = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
             name: 'conversation.input.dock',
