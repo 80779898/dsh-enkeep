@@ -79,6 +79,34 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
+    // --- Mermaid fit CSS (图表宽度铺满聊天栏、高度按比例自适应) --------------
+    // 只命中 dsh-mermaid 渲染出的 .dsh-mmd* 元素；未安装该插件时是死规则，
+    // 对 dsh-enkeep 自身零影响。不改第三方文件，避免其升级覆盖。
+    // html body 前缀把 specificity 提到 (0,1,3)，高于 dsh-mermaid card.css
+    // 的 (0,1,1)，因此即便其 <link> 后加载，同为 !important 时我方仍胜出。
+    const MERMAID_FIT_STYLE_ID = 'enkeep-mermaid-fit'
+    const MERMAID_FIT_CSS = [
+      'html body .dsh-mmd-pane:has(>svg){',
+      'height:auto!important;overflow:visible!important;display:block!important;',
+      '}',
+      'html body .dsh-mmd-pane>svg{',
+      // max-width:none 与对方同值，属防御性冗余：对方升级若改此值仍能铺满
+      'width:100%!important;max-width:none!important;height:auto!important;margin:0!important;',
+      '}',
+    ].join('\n')
+
+    function installMermaidFitStyle() {
+      if (typeof document === 'undefined') return () => {}
+      const existing = document.querySelector(`style[data-plugin-css="${MERMAID_FIT_STYLE_ID}"]`)
+      if (existing) return () => {}
+      const style = document.createElement('style')
+      style.dataset.plugin = 'dsh-enkeep'
+      style.dataset.pluginCss = MERMAID_FIT_STYLE_ID
+      style.textContent = MERMAID_FIT_CSS
+      document.head.appendChild(style)
+      return () => style.remove()
+    }
+
     // --- Activity bar CSS (常驻悬浮条) --------------------------------------
     // shell.overlay 覆盖层本身 click-through：根元素必须显式开启 pointer-events
     // 才能点中条目。定位用文档化 CSS 变量贴住侧栏内侧，避免读取别的插件 DOM。
@@ -3646,6 +3674,14 @@ window.__ModuleLoader__.load({
           const stopStyle = installLastPromptStyle()
           return () => { stopStyle() }
         }, 'enkeep: last prompt bar')
+
+        // (3a-mermaid) Mermaid diagram fit: unconditional <style> install.
+        // Matches only .dsh-mmd* elements produced by dsh-mermaid; a dead
+        // rule set when that plugin is absent. No config switch by design.
+        ctx.effect(() => {
+          const stopStyle = installMermaidFitStyle()
+          return () => { stopStyle() }
+        }, 'enkeep: mermaid fit')
 
         // (3b) Header title: prefix the NATIVE current crumb with the workspace
         // dir and enlarge it in place (done by HEADER_CSS). We register an
