@@ -63,3 +63,11 @@
 - 顺带：两个新建入口换成官方同款样式（38px 高、radius 12、border-l3、elevated 填充、14px/500、官方气泡+加号 SVG 14×14），文案「助手对话」「标准对话」。
 - 验证（无头 Edge，安装副本 == 源码）：`scrollWidth 244 == clientWidth 244`、`offenders []`；BASE / HOVER-WS / HOVER-CONV / COLLAPSED / EXPANDED 五种状态均无横向溢出；1024 与 1280 宽度下同样无溢出；按钮 117×38、标签未被截断；无 pageerror。- 滚动条贴分割线（同一轮）：根节点横向 padding 移到内部段落上——`[data-enkeep-sidebar]` 改 `padding:6px 0`，`[data-enkeep-section]` 改 `padding:0 var(--dsh-sidebar-inline-padding, 12px)`，`[data-enkeep-new-row]` 改 `margin:0 calc(var(--dsh-sidebar-inline-padding, 12px) + 2px) 12px`。滚动容器由此铺满官方 `regionArea` 到分割线，纵向滚动条贴住那条竖线；行内容仍内缩 12px。
 - 验证：`scrollRight 280 == dividerRight 280`（收窄态 45 == 45），`scrollWidth == clientWidth == 268`，行左/右内缩各 12px，无横向溢出，无 pageerror。
+
+## 修订五：工作区行去掉会话数量 + 删除键对齐对话行
+
+- 需求：每个工作区名后面的会话数量不要显示；删除按钮要和「对话」行里的动作按钮一致，不能影响这一行平时的排版。
+- 去掉 `[data-enkeep-workspace-count]` 的渲染与样式（含收窄态选择器），工作区行只剩名称文本。
+- 删除键原来走 `data-enkeep-reveal`（常驻占位 + opacity 显隐），会挤压标题；改为与对话行同构的 `[data-enkeep-activity-row-actions]`（`display:none`，`[data-enkeep-activity-workspace-row]:hover/:focus-within` 才 `inline-flex`），并删除 `data-enkeep-workspace-actions` / `data-enkeep-reveal*` 三项 CSS。
+- 行容器去掉 `padding-right:4px`（改由动作容器自己留 4px），与对话行像素一致。
+- 验证（无头 Edge，安装副本 == 源码 `E446B6D7…`）：`[data-enkeep-workspace-count]` 计数 0；行默认 `actionsDisplay=none`、行宽 244 高 26、标题 228 全宽；hover 后动作出现（20×20）但行宽/行高不变、标题收窄到 204；点删除键弹出「删除工作区」确认且不选中该行；pageerror 0。

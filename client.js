@@ -170,7 +170,6 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-row-actions],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-label],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-count],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-dispatch-panel]{display:none!important;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
@@ -220,27 +219,16 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion: reduce){',
       '[data-enkeep-dispatch-dot="ongoing"]{animation:none;}}',
       '[data-enkeep-activity-empty]{padding:10px 8px;font-size:12px;opacity:.7;text-align:center;}',
-      // Hover-reveal buttons: fixed footprint, opacity-only switch — showing or
-      // hiding never reflows neighbouring text. Mirrors dsh's chat action pattern.
-      // Note: unlike the conversation row actions above (display:none, no footprint),
-      // this reserves width on purpose — the user asked for ZERO reflow on reveal.
-      '@media (hover:hover){',
-      '[data-enkeep-reveal]{opacity:0;transition:opacity 80ms;}',
-      '[data-enkeep-reveal-host]:hover [data-enkeep-reveal],',
-      '[data-enkeep-reveal]:focus-within{opacity:1;}}',
-      // Touch / hover:none: buttons stay visible (no opacity:0 outside the media query).
+      // 工作区行与对话行完全同构：动作按钮 display:none 不占位，hover/聚焦才出现，
+      // 这样每行平时的排版不被按钮挤压（此前用常驻 opacity 开关，占位会压缩标题）。
       // box-sizing:border-box 必须显式写：width:100% 叠 padding 时 content-box
       // 会让行比容器宽 4px，进而把整条侧栏顶出横向滚动条。
       '[data-enkeep-activity-workspace-row]{display:flex;align-items:center;width:100%;',
-      'box-sizing:border-box;border-radius:6px;padding-right:4px;}',
-      '[data-enkeep-workspace-actions]{flex:none;display:inline-flex;align-items:center;}',
-      // flex:1 + min-width:0（而不是 width:100%）：右侧常驻的 hover 动作按钮
-      // 要从同一行里分走宽度，width:100% 会和它叠加把行撑宽。
+      'box-sizing:border-box;border-radius:6px;}',
       '[data-enkeep-activity-workspace]{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;box-sizing:border-box;border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
       '[data-enkeep-activity-workspace]:hover{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-activity-workspace][data-selected]{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-workspace-label]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '[data-enkeep-workspace-count]{opacity:.6;font-size:11px;}',
       // 所有头部按钮共用一个尺寸盒：22×22、15px SVG、无边框，保证视觉大小一致。
       '[data-enkeep-activity-action]{',
       'border:0;background:transparent;color:inherit;cursor:pointer;',
@@ -267,10 +255,13 @@ window.__ModuleLoader__.load({
       // Official workspace rows do exactly this: .rowActions{display:none},
       // shown as inline-flex only on :hover / :focus-within. Using opacity:0
       // instead would keep the buttons occupying width and truncate the title.
+      // 对话行与工作区行共用同一套动作按钮样式与显隐规则。
       '[data-enkeep-activity-row-actions]{display:none;align-items:center;gap:1px;',
       'flex:none;padding-right:4px;}',
       '[data-enkeep-activity-item]:hover [data-enkeep-activity-row-actions],',
-      '[data-enkeep-activity-item]:focus-within [data-enkeep-activity-row-actions]{display:inline-flex;}',
+      '[data-enkeep-activity-item]:focus-within [data-enkeep-activity-row-actions],',
+      '[data-enkeep-activity-workspace-row]:hover [data-enkeep-activity-row-actions],',
+      '[data-enkeep-activity-workspace-row]:focus-within [data-enkeep-activity-row-actions]{display:inline-flex;}',
       '[data-enkeep-row-action]{border:0;background:transparent;color:inherit;cursor:pointer;',
       'width:20px;height:20px;border-radius:5px;padding:0;',
       'display:inline-flex;align-items:center;justify-content:center;}',
@@ -2108,7 +2099,7 @@ window.__ModuleLoader__.load({
       const workspaceListNode = workspaceItems.length
         ? workspaceItems.map((w) => {
           const title = String(w && w.title || baseName(w && w.path))
-          return h('div', { key: w.workspaceId, 'data-enkeep-activity-workspace-row': true, 'data-enkeep-reveal-host': true },
+          return h('div', { key: w.workspaceId, 'data-enkeep-activity-workspace-row': true },
             h('button', {
               type: 'button',
               'data-enkeep-activity-workspace': true,
@@ -2116,9 +2107,8 @@ window.__ModuleLoader__.load({
               title: String(w && w.path || ''),
               onClick: () => setSelectedWorkspaceId(w.workspaceId),
             },
-              h('span', { 'data-enkeep-workspace-label': true }, title),
-              h('span', { 'data-enkeep-workspace-count': true }, String((w && w.sessionIds || []).length))),
-            h('div', { 'data-enkeep-workspace-actions': true, 'data-enkeep-reveal': true },
+              h('span', { 'data-enkeep-workspace-label': true }, title)),
+            h('div', { 'data-enkeep-activity-row-actions': true },
               h('button', {
                 type: 'button',
                 'data-enkeep-row-action': true,
