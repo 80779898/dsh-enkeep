@@ -38,3 +38,28 @@
 - Step 2 / Step 4 / Step 5 / Step 8 的自绘外壳、footer `renderSlot`、rail 与 Windows/macOS 补位代码随本次修订删除。
 - 验证：无头 Edge 强刷（不重启宿主）——Enkeep 模式挂载、面板行隐藏、活动列表 313 节点；点「官方」→ 卸载、面板行恢复、出现「E」；点「E」→ 回到 Enkeep；刷新后仍 Enkeep；无 console error / pageerror。
 - 注意：实施期曾直接把源码复制到已安装 profile 用于诊断崩溃；最终以 `npm pack` + `dsh plugin` 安装覆盖为准，安装副本必须等同于安装包。
+
+## 修订二：补齐全部子座位（见计划 §10）
+
+- 触发：只 shadow `workspaces` 时，顶部仍是官方 logo/站名、模式键还在自制标题条里，观感像补丁，与 ds-bot「整条侧栏都是自己的」不一致。
+- 补齐座位：`sidebar.brand.mark`（`EnkeepMark`，24px，取自 `icon.svg`）、`sidebar.brand.name`（`Enkeep` 600/14px）、`sidebar.workspaces`（活动列表，去掉自制标题条与自制展开键），再加一个常驻的 `sidebar.footer.action`（`id: enkeep-switch`, `order: -300`）双向切换模式。
+- 按用户要求保留官方两个按钮：不隐藏官方 `[class*="_toggle"]` 与 `_settingsArea`；只隐藏面板行。官方外壳从此只负责 frame（宽度 clamp、收放动画、顶部开关、底部设置）。
+- 删除：`data-enkeep-restore` 的「E」按钮与其 CSS、`data-enkeep-sidebar-header/title/mode/expand` 样式与组件。
+- 验证（无头 Edge，安装副本 == 源码 SHA256 `711CE958…` 变更为最新包）：Enkeep→官方→Enkeep→收窄→展开五段均符合预期，无 pageerror。
+
+## 修订三：顶部入口与上下结构
+
+- 官方「新建会话」整行在 Enkeep 模式下隐藏（`html[data-enkeep-surface] [class*="_newSession"]`），位置由我们自己的两个入口取代：`+A 助手对话`（`dsh-assistant-main`）与 `+S 标准对话`（`standard`），各占半宽、32px 高，与官方新建键同高。
+- 旧的 `[data-enkeep-activity-toggle]`（会话列表收起键）删除：它与官方顶部收窄键功能重复，收窄交给官方原生键。
+- 对话 / 工作区不再用 tab 切换，改为同一滚动容器内的上下两段（`[data-enkeep-section]` + 段标题 + 计数）；工作区段标题右侧保留「新建工作区」「设置」两个小图标入口。
+- `activityTab` / `collapsed` 两个 state 随 tab 与收起键一并删除。
+- 验证（无头 Edge，强刷）：段结构 `对话 15 个 / 工作区 270 个`；`officialNewSessionVisible=false`；`oldToggle=false`；官方模式两者恢复、我们整块卸载；收窄后新入口 `<0>` 隐藏、rail 仅留状态点；无 pageerror。
+
+## 修订四：去掉侧栏横向滚动条 + 新建按钮对齐官方
+
+- 现象：侧栏底部常驻一条横向滚动条。
+- 根因：`[data-enkeep-activity-workspace]` 用 `width:100%` 且默认 `box-sizing:content-box`，`padding:5px 8px` 让它在 244px 容器里撑到 260px；外层 `[data-enkeep-activity-workspace-row]` 又叠 `padding-right:4px`，合计 `scrollWidth 264` 对 `clientWidth 244`，容器是 `overflow:auto` 于是渲染出横向条。
+- 修复：滚动容器只留 `overflow-y:auto` + `overflow-x:hidden`；工作区行与行内按钮改 `box-sizing:border-box`；行内工作区按钮由 `width:100%` 改为 `flex:1 1 auto;min-width:0`（右侧 hover 动作按钮从同一行分宽，不再叠加）；`[data-enkeep-section]` 补 `min-width:0`。
+- 顺带：两个新建入口换成官方同款样式（38px 高、radius 12、border-l3、elevated 填充、14px/500、官方气泡+加号 SVG 14×14），文案「助手对话」「标准对话」。
+- 验证（无头 Edge，安装副本 == 源码）：`scrollWidth 244 == clientWidth 244`、`offenders []`；BASE / HOVER-WS / HOVER-CONV / COLLAPSED / EXPANDED 五种状态均无横向溢出；1024 与 1280 宽度下同样无溢出；按钮 117×38、标签未被截断；无 pageerror。- 滚动条贴分割线（同一轮）：根节点横向 padding 移到内部段落上——`[data-enkeep-sidebar]` 改 `padding:6px 0`，`[data-enkeep-section]` 改 `padding:0 var(--dsh-sidebar-inline-padding, 12px)`，`[data-enkeep-new-row]` 改 `margin:0 calc(var(--dsh-sidebar-inline-padding, 12px) + 2px) 12px`。滚动容器由此铺满官方 `regionArea` 到分割线，纵向滚动条贴住那条竖线；行内容仍内缩 12px。
+- 验证：`scrollRight 280 == dividerRight 280`（收窄态 45 == 45），`scrollWidth == clientWidth == 268`，行左/右内缩各 12px，无横向溢出，无 pageerror。

@@ -5,7 +5,7 @@ A custom left column for the activity list, plus a chat-width control, for DSH W
 ## What it does
 
 - **Chat width toggle** — switch between the native chat column (capped at 920px) and a wide layout that removes the cap and adapts to the available column (640px floor). Configured via `chatWidth` (`narrow` / `wide`).
-- **Custom left column** — the activity list (conversations, workspaces, dispatch panel) takes over the sidebar's browsing area instead of a floating strip. Only the `sidebar.workspaces` seat is shadowed, so the official sidebar shell stays: its top collapse/widen control and its bottom settings entry are the native ones. Switch between **Enkeep** and **official** sidebar modes with the header button or the Enkeep settings page (`sidebarMode`, default: `enkeep`); official mode keeps a small footer action that switches back.
+- **Custom left column** — the activity list (conversations, workspaces, dispatch panel) takes over the sidebar instead of a floating strip. Following ds-bot, the `sidebar` seat itself is never taken: we shadow its child seats — `sidebar.brand.mark`, `sidebar.brand.name` and `sidebar.workspaces` — so the whole column (logo, title, browsing area) is ours, while the official shell keeps drawing the frame and therefore keeps its native top collapse/widen control and its native bottom settings entry. Conversations and workspaces are stacked (no tabs): conversations on top, workspaces below. The official new-session row is hidden and replaced by two of our own buttons (`+A 助手对话` / `+S 标准对话`). One footer action, next to the settings entry, switches between **Enkeep** and **official** sidebar modes (`sidebarMode`, default: `enkeep`); in official mode the same button switches back.
 
 ## Install
 

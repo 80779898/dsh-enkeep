@@ -616,3 +616,63 @@ AppFrame(root)                          ← 宿主，不动
 - 模式切换仍由 `Config.sidebarMode` 单一状态源驱动；官方模式下额外注册一个 `sidebar.footer.action` 的「E」按钮，避免切过去后无路可回（该值会写进 profile 的 patch 层，刷新后仍生效）。
 
 **验证**（无头 Edge + playwright，页面强刷，不重启宿主）：Enkeep 模式 `[data-enkeep-sidebar]` 挂载、面板行 `display:none`、活动列表 313 个节点；点「官方」后本组件卸载、面板行恢复可见、footer 出现「E」；点「E」回到 Enkeep；刷新后仍为 Enkeep；全程无 console error / pageerror。
+
+---
+
+## 10. 执行修订二：补齐 ds-bot 的全部子座位（整条侧栏归我们自己）
+
+**触发**：修订一只抄了 `sidebar.workspaces` 一个座位，顶部仍是官方 logo + 官方站名，模式按钮还在我们内容区内的自制标题条里，观感像「在官方侧栏里塞了个面板」，与 ds-bot「整条侧栏都是自己的、只在最下面留一个切换按钮」明显不同。
+
+**ds-bot 的真实座位集合**（`C:\Users\mason\.dsh\profiles\web\node_modules\ds-bot\client.js`，`shadow()` 定义在偏移 4205445 附近）：
+
+| 座位 | 组件 | 作用 |
+|---|---|---|
+| `sidebar.brand.mark` | `BrandMark` | 顶部 logo 换成自己的 |
+| `sidebar.brand.name` | `BrandName` | 顶部站名换成自己的 |
+| `sidebar.workspaces` | `TeamSidebar` | 浏览区换成自己的列表 |
+| `sidebar.footer.action` | `FooterAccount` / `BotReturn` | 底部动作区：账号 + 「回到 DS Bot」 |
+| `sidebar.toggle.badge` | `DesktopUpdateBadge` | 收窄键上的角标（可选） |
+| `settings.trigger` / `settings.launcher` | `YouAvatar` / `AccountLauncher` | 设置入口的账号按钮（与本计划无关，不抄） |
+| `shell.overlay` ×4 | 各类浮层 | 与本计划无关，不抄 |
+
+它另外用 CSS 把官方外壳的其余部分隐藏：`[class*="_newSession"]`、`nav[class*="_panelList"]`、`[class*="_logoRow"]>[class*="_brand"]`、以及官方 `[class*="_toggle"]`（改成自己的切换键）；面板行与官方开关都由它自己重画。
+
+**本项目的取舍**：用户明确要求保留官方「收窄/显宽」和「底部设置」两个按钮，因此**不隐藏官方 `[class*="_toggle"]`、也不隐藏 `_settingsArea`**，只做这三件事：
+
+- shadow `sidebar.brand.mark` → 本站 icon（`EnkeepMark`，24px，取自 `icon.svg`）；
+- shadow `sidebar.brand.name` → `Enkeep`（600/14px）；
+- shadow `sidebar.workspaces` → 活动列表（原 `EnkeepWorkspaces`，去掉自制标题条与自制展开键）；
+- 再注册一个**常驻**（两种模式都在）的 `sidebar.footer.action`（`id: enkeep-switch`, `order: -300`）：Enkeep 模式显示「官方侧栏」，官方模式显示「Enkeep 左栏」，与官方设置按钮并排——就是 ds-bot `BotReturn` 的位置与语义。
+
+由此官方外壳只保留「frame」职责：宽度 clamp、收放动画、顶部开关、底部设置。可见内容（logo、站名、列表、底部切换键）全部归本插件。
+
+**验证**（无头 Edge，强刷，不重启宿主；安装副本与源码 SHA256 相同）：
+
+| 场景 | brand | 列表 | footer 切换键 | 面板行 | 宽度 |
+|---|---|---|---|---|---|
+| Enkeep | `Enkeep` + 本站 mark | 314 节点 | 「官方侧栏」86×32 @ y=822 | 隐藏 | 280 |
+| 官方 | 官方 | 卸载 | 「Enkeep 左栏」105×32 @ y=822 | 显示 | 280 |
+| 切回 | `Enkeep` | 314 节点 | 「官方侧栏」 | 隐藏 | 280 |
+| 收窄 | 隐藏 | rail 保留 | 图标 32×32 | 隐藏 | 55 |
+| 再展开 | `Enkeep` | 314 节点 | 「官方侧栏」 | 隐藏 | 280 |
+
+全程无 pageerror。
+
+---
+
+## 11. 执行修订三：顶部两个入口 + 对话/工作区上下结构
+
+用户要求（本轮）：
+1. 去掉官方「新建会话」按钮，位置换成我们自己的两个按钮；
+2. 去掉我们那个向上收起的按钮；
+3. 对话与工作区不再用 tab，直接上下结构。
+
+落地：
+
+- 官方新建行：`html[data-enkeep-surface] [class*="_newSession"]{display:none!important;}`（`_newSession` 是官方 SidebarRoot CSS Module 的新建会话行，与 `_panelList` 同属外壳内可安全隐藏的整行）。
+- 我们的两个入口：`[data-enkeep-new-row]` 内两枚等宽按钮 — `+A 助手对话`（`newSession('dsh-assistant-main')`）与 `+S 标准对话`（`newSession('standard')`），32px 高、8px 圆角，直接落在新建行的位置。
+- 收起键：删除 `[data-enkeep-activity-toggle]` 与其 state；竖向收窄只保留官方顶部原生键（避免两个收窄键语义重复）。
+- 上下结构：`[data-enkeep-activity-scroll]` 内两个 `[data-enkeep-section]` —— `对话`（计数 + 会话行）在上，`工作区`（计数 + 新建工作区/设置两个图标入口 + 工作区行）在下；`activityTab` state 删除，两段常驻。
+- 收窄态（55px rail）：`[data-enkeep-new-row]` 与 `[data-enkeep-section-head]` 一并隐藏，只留状态点行，与官方 rail 行为一致。
+
+验证（无头 Edge，强刷，不重启宿主；安装副本 SHA256 == 源码 `D02E3540…`）：Enkeep 模式 `newLabels=["+A 助手对话","+S 标准对话"]`、两段 `对话 15 个 / 工作区 270 个`、`officialNewSessionVisible=false`、`oldToggle=false`；官方模式官方新建行与面板行恢复、我们整块卸载；收窄后新入口 0×0；无 pageerror。

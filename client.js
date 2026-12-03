@@ -7,10 +7,14 @@
  *      overrides --dsh-chat-content-width directly on [data-conversation-content]
  *      (body-level overrides fail: the conversation DIV defines that variable
  *      itself, and 100% resolves in differing containing blocks).
- *   2) Activity left column: our own occupant of the `sidebar` single slot lists
- *      recent / running / unread conversations, with the official settings entry
- *      kept at the bottom and the native collapse/widen behaviour preserved.
- *      `sidebarMode` switches between our column and the official sidebar.
+ *   2) Activity left column: we shadow the official sidebar's child seats
+ *      (brand mark, brand name, browsing area) so the whole column is ours: our
+ *      logo, our title, our two new-session buttons in place of the official
+ *      new-session row, a stacked conversation/workspace list, and one footer
+ *      action that switches back to the official sidebar. The official shell
+ *      keeps drawing the frame, which is what keeps the native collapse/widen
+ *      control and the native settings button alive. `sidebarMode` switches
+ *      between our column and the official sidebar.
  *
  * State is the Host plugin's volatile Config, read/written through
  * ctx.configForms.get('enkeep') — no custom RPC, no state file.
@@ -110,37 +114,57 @@ window.__ModuleLoader__.load({
     // 所有选择器都挂在 [data-enkeep-sidebar] 下；样式常驻，模式切换只挂/撤组件。
     const ACTIVITY_STYLE_ID = 'enkeep-activity'
     const ACTIVITY_CSS = [
+      // 横向留白交给内部各段（section）自己承担，根节点不设左右 padding：
+      // 官方 regionArea 的右边界就是侧栏分割线，只有让滚动容器铺满到分割线，
+      // 纵向滚动条才会像官方那样紧贴那条竖线。
       '[data-enkeep-sidebar]{',
       'box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:4px;',
-      'padding:6px var(--dsh-sidebar-inline-padding, 12px);font-size:13px;color:inherit;}',
-      '[data-enkeep-sidebar-header]{display:flex;align-items:center;gap:6px;flex:none;',
-      'min-height:28px;padding:0 2px 2px;user-select:none;}',
-      '[data-enkeep-sidebar-title]{flex:1 1 auto;min-width:0;overflow:hidden;',
-      'text-overflow:ellipsis;white-space:nowrap;font-weight:600;}',
-      '[data-enkeep-sidebar-mode],[data-enkeep-sidebar-expand]{',
-      'border:0;background:transparent;color:inherit;cursor:pointer;flex:none;',
-      'height:22px;padding:0 7px;border-radius:6px;font-size:11px;line-height:22px;',
-      'font-weight:500;display:inline-flex;align-items:center;justify-content:center;}',
-      '[data-enkeep-sidebar-mode]:hover,[data-enkeep-sidebar-expand]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-sidebar-expand]{width:28px;height:28px;margin:0 auto;padding:0;}',
-      // 官方模式下常驻的“切回 Enkeep 左栏”按钮（挂在官方 footer 动作列表里）。
-      '[data-enkeep-restore]{border:0;background:transparent;color:inherit;cursor:pointer;',
-      'width:26px;height:26px;border-radius:6px;padding:0;font-size:11px;font-weight:600;',
-      'display:inline-flex;align-items:center;justify-content:center;flex:none;}',
-      '[data-enkeep-restore]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      'padding:6px 0;font-size:13px;color:inherit;}',
+      // 底部模式切换按钮：常驻官方 footer 动作列表（与官方设置按钮并排），
+      // 结构与 ds-bot 的 BotReturn 相同——整条侧栏里只有它不属于会话列表。
+      '[data-enkeep-switch]{border:0;background:transparent;color:inherit;cursor:pointer;',
+      'height:32px;padding:0 8px;border-radius:8px;font-size:12px;line-height:20px;',
+      'font-weight:500;display:inline-flex;align-items:center;gap:6px;flex:none;',
+      'max-width:100%;min-width:0;}',
+      '[data-enkeep-switch]:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+      '[data-enkeep-switch-mark]{display:inline-flex;flex:none;}',
+      '[data-enkeep-switch-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
       'flex:1 1 auto;min-height:0;}',
-      '[data-enkeep-activity-scroll]{flex:1 1 auto;min-height:0;overflow:auto;',
-      'overscroll-behavior:contain;}',
-      '[data-enkeep-activity-head]{display:flex;align-items:center;gap:6px;',
-      'font-size:12px;opacity:1;padding:0 2px 2px;user-select:none;}',
-      '[data-enkeep-activity-head] > span{opacity:.75;}',
-      '[data-enkeep-activity-head] strong{font-weight:600;}',
+      // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
+      // 某个子项算宽了（历史上是 width:100% + padding 的 content-box 叠加）。
+      '[data-enkeep-activity-scroll]{flex:1 1 auto;min-height:0;overflow-y:auto;',
+      'overflow-x:hidden;overscroll-behavior:contain;}',
+      // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
+      // 样式对齐官方 `_newSession`：38px 高、radius-md(12)、1px border-l3、
+      // elevated 填充、14px/500 标签、14px 图标、hover 用 floating-hover。
+      '[data-enkeep-new-row]{display:grid;grid-template-columns:1fr 1fr;gap:6px;',
+      'margin:0 calc(var(--dsh-sidebar-inline-padding, 12px) + 2px) 12px;}',
+      '[data-enkeep-new]{box-sizing:border-box;display:inline-flex;align-items:center;',
+      'justify-content:center;gap:6px;height:38px;min-width:0;padding:8px 10px;',
+      'border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md, 12px);',
+      'background:var(--dsw-alias-button-elevated-fill, #fff);color:var(--dsw-alias-label-primary);',
+      'font-size:14px;font-weight:500;line-height:22px;cursor:pointer;overflow:hidden;',
+      'white-space:nowrap;}',
+      '[data-enkeep-new]:hover:not(:disabled){background:var(--dsw-alias-button-floating-hover);}',
+      '[data-enkeep-new]:disabled{opacity:.45;cursor:default;}',
+      '[data-enkeep-new] svg{flex:0 0 auto;}',
+      '[data-enkeep-new-label]{overflow:hidden;text-overflow:ellipsis;}',
+      // 上下两段（对话 / 工作区），各带小标题；不再用 tab 切换。
+      '[data-enkeep-section]{display:flex;flex-direction:column;gap:2px;min-width:0;',
+      'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
+      '[data-enkeep-section] + [data-enkeep-section]{margin-top:8px;}',
+      '[data-enkeep-section-head]{display:flex;align-items:center;gap:6px;',
+      'font-size:12px;opacity:1;padding:2px;user-select:none;}',
+      '[data-enkeep-section-head] > span{opacity:.6;font-size:11px;}',
+      '[data-enkeep-section-head] strong{font-weight:600;}',
+      '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
       // 56px rail：只保留状态点与紧凑图标，文字/计数/下区全部隐藏。
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-title],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-mode],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-head],',
+      // 上区列表独立滚动；底部官方设置行固定。
+      // 56px rail：只保留状态点与紧凑图标，文字/计数全部隐藏。
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section-head],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-count],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
@@ -152,9 +176,11 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
       // 官方侧栏外壳保留：收窄/显宽与底部设置按钮都是原生的，我们不重画。
-      // 只隐藏全局面板行，做法与 ds-bot 一致（`nav[class*="_panelList"]` 是
-      // 官方 SidebarRoot CSS Module 的面板行容器）。
+      // 只隐藏全局面板行与官方「新建会话」行（后者由我们顶部两个入口取代），
+      // 做法与 ds-bot 一致（`nav[class*="_panelList"]` 是官方 SidebarRoot CSS
+      // Module 的面板行容器，`[class*="_newSession"]` 是它的新建会话行）。
       'html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important;}',
+      'html[data-enkeep-surface] [class*="_newSession"]{display:none!important;}',
       // 下区面板（当前对话的外派对话）：视觉沿用活动区变量，选择器与上区完全隔离。
       '[data-enkeep-dispatch-panel]{display:flex;flex-direction:column;',
       'border-top:1px solid var(--dsw-alias-border-l3);padding-top:6px;margin-top:2px;}',
@@ -203,24 +229,24 @@ window.__ModuleLoader__.load({
       '[data-enkeep-reveal-host]:hover [data-enkeep-reveal],',
       '[data-enkeep-reveal]:focus-within{opacity:1;}}',
       // Touch / hover:none: buttons stay visible (no opacity:0 outside the media query).
+      // box-sizing:border-box 必须显式写：width:100% 叠 padding 时 content-box
+      // 会让行比容器宽 4px，进而把整条侧栏顶出横向滚动条。
       '[data-enkeep-activity-workspace-row]{display:flex;align-items:center;width:100%;',
-      'border-radius:6px;padding-right:4px;}',
+      'box-sizing:border-box;border-radius:6px;padding-right:4px;}',
       '[data-enkeep-workspace-actions]{flex:none;display:inline-flex;align-items:center;}',
-      '[data-enkeep-activity-tabs]{display:flex;align-items:center;gap:6px;margin-right:6px;}',
-      '[data-enkeep-activity-tab]{border:0;background:transparent;color:inherit;cursor:pointer;font-size:12px;padding:2px 4px;border-radius:4px;opacity:.7;}',
-      '[data-enkeep-activity-tab][data-active]{opacity:1;font-weight:600;background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-activity-workspace]{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
+      // flex:1 + min-width:0（而不是 width:100%）：右侧常驻的 hover 动作按钮
+      // 要从同一行里分走宽度，width:100% 会和它叠加把行撑宽。
+      '[data-enkeep-activity-workspace]{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;box-sizing:border-box;border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
       '[data-enkeep-activity-workspace]:hover{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-activity-workspace][data-selected]{background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-workspace-label]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       '[data-enkeep-workspace-count]{opacity:.6;font-size:11px;}',
-      '[data-enkeep-activity-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
       // 所有头部按钮共用一个尺寸盒：22×22、15px SVG、无边框，保证视觉大小一致。
-      '[data-enkeep-activity-action],[data-enkeep-activity-toggle]{',
+      '[data-enkeep-activity-action]{',
       'border:0;background:transparent;color:inherit;cursor:pointer;',
       'width:22px;height:22px;border-radius:6px;padding:0;',
       'display:inline-flex;align-items:center;justify-content:center;}',
-      '[data-enkeep-activity-action]:hover:not(:disabled),[data-enkeep-activity-toggle]:hover{',
+      '[data-enkeep-activity-action]:hover:not(:disabled){',
       'background:var(--dsw-alias-bg-layer-3);}',
       '[data-enkeep-activity-action]:disabled{opacity:.45;cursor:default;}',
       '[data-enkeep-activity-item]{display:flex;align-items:center;width:100%;',
@@ -991,6 +1017,21 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M3.5 4.5h9' }), h('path', { d: 'M6 4.5V3h4v1.5' }),
         h('path', { d: 'M4.5 4.5l.6 8h5.8l.6-8' }), h('path', { d: 'M6.8 7v3.5M9.2 7v3.5' }))
       return null
+    }
+
+    // 官方「新会话」按钮的图标：14×14、视框 16 的对话气泡 + 加号，描边 1.3。
+    // 直接沿用官方路径，保证两个新建入口与官方按钮是同一套图形语言。
+    function NewSessionIcon() {
+      return h('svg', {
+        width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none',
+        'aria-hidden': true, focusable: false, strokeWidth: 1.3,
+      },
+        h('path', {
+          d: 'M2.37091 11.2501C1.58745 9.89288 1.32067 8.29835 1.61969 6.76006C1.91872 5.22177 2.76342 3.8433 3.99826 2.87846C5.2331 1.91362 6.77494 1.42737 8.33988 1.50925C9.90482 1.59113 11.3875 2.23562 12.5149 3.32406C13.6425 4.41269 14.3387 5.87206 14.4754 7.4334C14.612 8.99474 14.18 10.5529 13.2587 11.8209C12.3375 13.0888 10.9891 13.9813 9.46194 14.3337C8.18691 14.628 6.85895 14.5294 5.64989 14.0605C5.1712 13.8748 4.76962 13.4932 4.26534 13.3967C3.67413 13.2835 2.95257 13.5598 2.03794 14.3337',
+          stroke: 'currentColor',
+        }),
+        h('path', { d: 'M8 5V11', stroke: 'currentColor' }),
+        h('path', { d: 'M5 8H11', stroke: 'currentColor' }))
     }
 
     // Header prefix driver. Mounted via an (empty-render) actions-slot registration
@@ -1822,11 +1863,9 @@ window.__ModuleLoader__.load({
     }
 
     function ActivityList({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
-      // 活动区 tab：第一个是对话（原列表），第二个是工作区；选中态只影响 +A/+S 新会话目录。
-      const [activityTab, setActivityTab] = React.useState('conversations')
+      // 对话与工作区改为上下两段常驻显示（不再用 tab），选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
-      const [collapsed, setCollapsed] = React.useState(false)
-      // 下区（当前对话的外派对话）独立收起态，与上区 collapsed 互不干扰。
+      // 下区（当前对话的外派对话）独立收起态，不受上区结构影响。
       const [lowerCollapsed, setLowerCollapsed] = React.useState(false)
       // 下区唯一驱动源：selectedId。同步 ref 保证同一帧连点读到最新值；
       // clearLower 由 DispatchPanel 注册，点击行时同步清空下区（防串数据第一道闸）。
@@ -2065,7 +2104,8 @@ window.__ModuleLoader__.load({
       const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
       // 工作区 tab 始终可用：即使全部是任务目录（过滤后为空），+A/+S 与新增工作区入口仍保留。
       const workspaceItems = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
-      const workspaceListNode = !collapsed ? (workspaceItems.length
+      // 工作区列表始终渲染（与对话列表上下并列）；即使过滤后为空也保留空态。
+      const workspaceListNode = workspaceItems.length
         ? workspaceItems.map((w) => {
           const title = String(w && w.title || baseName(w && w.path))
           return h('div', { key: w.workspaceId, 'data-enkeep-activity-workspace-row': true, 'data-enkeep-reveal-host': true },
@@ -2087,7 +2127,7 @@ window.__ModuleLoader__.load({
                 onClick: (e) => { e.stopPropagation(); askDeleteWorkspace(w.workspaceId, title) },
               }, h(HeaderIcon, { kind: 'delete' }))))
         })
-        : h('div', { 'data-enkeep-activity-empty': true }, '暂无工作区（可用头部 + 新增）')) : null
+        : h('div', { 'data-enkeep-activity-empty': true }, '暂无工作区')
 
       // 助手模式判定：只读 selectedId 对应行的 agentPreset；字段缺失安全降级为非助手。
       // Issue ④: derive from the (s)=>s sessions snapshot already subscribed above
@@ -2141,65 +2181,32 @@ window.__ModuleLoader__.load({
       // 左栏始终渲染：空会话/空工作区时保留头部动作与空态，不再整条隐藏。
 
       return h('div', { 'data-enkeep-activity-list': true },
-        h('div', { 'data-enkeep-activity-head': true },
-          // 活动区 tab：对话（原列表，默认）/ 工作区（排除派任务目录）。
-          // 计数跟随当前 tab；头部按钮行在两 tab 下均保留。
-          h('div', { 'data-enkeep-activity-tabs': true },
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-tab': true,
-              'data-active': activityTab === 'conversations' ? true : undefined,
-              onClick: () => setActivityTab('conversations'),
-            }, '对话'),
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-tab': true,
-              'data-active': activityTab === 'workspaces' ? true : undefined,
-              onClick: () => setActivityTab('workspaces'),
-            }, '工作区')),
-          h('span', null, `${activityTab === 'workspaces' ? workspaceItems.length : items.length} 个`),
-          h('div', { 'data-enkeep-activity-actions': true },
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              disabled: busy,
-              title: '新建助手模式对话',
-              'aria-label': '新建助手模式对话',
-              onClick: runAction(() => newSession('dsh-assistant-main', selectedWorkspaceId)),
-            }, '+A'),
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              disabled: busy,
-              title: '新建标准模式对话',
-              'aria-label': '新建标准模式对话',
-              onClick: runAction(() => newSession('standard', selectedWorkspaceId)),
-            }, '+S'),
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              disabled: busy,
-              title: '新建工作区',
-              'aria-label': '新建工作区',
-              onClick: runAction(addWorkspace),
-            }, h(HeaderIcon, { kind: 'workspace' })),
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              disabled: busy,
-              title: '设置',
-              'aria-label': '设置',
-              onClick: runAction(openSettings),
-            }, h(HeaderIcon, { kind: 'settings' })),
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-toggle': true,
-              onClick: () => setCollapsed((v) => !v),
-              title: collapsed ? '展开会话列表' : '收起会话列表',
-              'aria-label': collapsed ? '展开会话列表' : '收起会话列表',
-            }, h(HeaderIcon, { kind: collapsed ? 'expand' : 'collapse' })))),
+        // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
+        // +A / +S 就是本插件原有的两种新建方式，直接放在这里，不再塞进小图标行。
+        h('div', { 'data-enkeep-new-row': true },
+          h('button', {
+            type: 'button',
+            'data-enkeep-new': 'assistant',
+            disabled: busy,
+            title: '新建助手模式对话',
+            'aria-label': '新建助手模式对话',
+            onClick: runAction(() => newSession('dsh-assistant-main', selectedWorkspaceId)),
+          }, h(NewSessionIcon, null), h('span', { 'data-enkeep-new-label': true }, '助手对话')),
+          h('button', {
+            type: 'button',
+            'data-enkeep-new': 'standard',
+            disabled: busy,
+            title: '新建标准模式对话',
+            'aria-label': '新建标准模式对话',
+            onClick: runAction(() => newSession('standard', selectedWorkspaceId)),
+          }, h(NewSessionIcon, null), h('span', { 'data-enkeep-new-label': true }, '标准对话'))),
         h('div', { 'data-enkeep-activity-scroll': true },
-          activityTab === 'workspaces' ? workspaceListNode : (!collapsed && (items.length
+          // 上段：对话列表。
+          h('section', { 'data-enkeep-section': 'conversations' },
+            h('div', { 'data-enkeep-section-head': true },
+              h('strong', null, '对话'),
+              h('span', { 'data-enkeep-section-count': true }, `${items.length} 个`)),
+            items.length
             ? items.map((it) =>
                 h('div', {
                   key: it.id,
@@ -2259,7 +2266,30 @@ window.__ModuleLoader__.load({
                       'aria-label': it.pinned ? '取消置顶' : '置顶',
                       onClick: (e) => { e.stopPropagation(); togglePin(it.id) },
                     }, h(HeaderIcon, { kind: it.pinned ? 'unpin' : 'pin' })))))
-            : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')))),
+              : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
+          // 下段：工作区（排除派任务目录），段标题右侧保留新建工作区与设置入口。
+          h('section', { 'data-enkeep-section': 'workspaces' },
+            h('div', { 'data-enkeep-section-head': true },
+              h('strong', null, '工作区'),
+              h('span', { 'data-enkeep-section-count': true }, `${workspaceItems.length} 个`),
+              h('div', { 'data-enkeep-section-actions': true },
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-activity-action': true,
+                  disabled: busy,
+                  title: '新建工作区',
+                  'aria-label': '新建工作区',
+                  onClick: runAction(addWorkspace),
+                }, h(HeaderIcon, { kind: 'workspace' })),
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-activity-action': true,
+                  disabled: busy,
+                  title: '设置',
+                  'aria-label': '设置',
+                  onClick: runAction(openSettings),
+                }, h(HeaderIcon, { kind: 'settings' })))),
+            workspaceListNode)),
         h(DispatchPanel, {
           selectedId,
           selectedIdRef,
@@ -3188,31 +3218,47 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // Left column surface. We shadow ONE child seat — `sidebar.workspaces` — and
-    // leave the official sidebar shell in place, exactly like ds-bot does. The
-    // native collapse/widen control at the top and the native settings control at
-    // the bottom stay official, so nothing has to be transplanted or re-drawn.
-    function EnkeepWorkspaces({ wide, expandSidebar, setSidebarMode, actions, form, useSessions, useSessionStatus, useWorkspaces }) {
+    // --- Left column surface -------------------------------------------------
+    // Structure copied from ds-bot: we never take the `sidebar` single seat. We
+    // shadow its CHILD seats so every visible part of the column becomes ours
+    // (brand mark, brand name, browsing area, footer action) while the official
+    // shell keeps drawing the frame — which is exactly what keeps the native
+    // collapse/widen control and the native settings button working.
+    const BRAND_FILL = '#3f7fdd'
+
+    function EnkeepMark({ size = 24 }) {
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 36 36',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M10 6.5h16a1.5 1.5 0 0 1 1.5 1.5v21.2a1 1 0 0 1-1.55.83L18 24.1l-7.95 5.93A1 1 0 0 1 8.5 29.2V8A1.5 1.5 0 0 1 10 6.5Z',
+          fill: BRAND_FILL,
+        }),
+        h('path', {
+          d: 'm13.4 15.6 3.1 3.1 6.1-6.1',
+          fill: 'none',
+          stroke: '#ffffff',
+          strokeWidth: 2.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }))
+    }
+
+    // `sidebar.brand.name` renders inside the official brand container, which
+    // already carries the metrics; only weight/size are ours.
+    function EnkeepBrandName() {
+      return h('span', { style: { fontWeight: 600, fontSize: 14 } }, 'Enkeep')
+    }
+
+    function EnkeepWorkspaces({ wide, actions, form, useSessions, useSessionStatus, useWorkspaces }) {
       return h('div', {
         'data-enkeep-sidebar': true,
         'data-collapsed': wide ? undefined : true,
       },
-        h('div', { 'data-enkeep-sidebar-header': true },
-          h('span', { 'data-enkeep-sidebar-title': true }, '活动'),
-          h('button', {
-            type: 'button',
-            'data-enkeep-sidebar-mode': true,
-            title: '切换到官方侧栏',
-            'aria-label': '切换到官方侧栏',
-            onClick: () => setSidebarMode('official'),
-          }, '官方')),
-        !wide ? h('button', {
-          type: 'button',
-          'data-enkeep-sidebar-expand': true,
-          title: '展开侧边栏',
-          'aria-label': '展开侧边栏',
-          onClick: () => { if (typeof expandSidebar === 'function') expandSidebar() },
-        }, h(HeaderIcon, { kind: 'sidebar-show' })) : null,
         h(ActivityList, {
           form,
           useSessions, useSessionStatus, useWorkspaces,
@@ -3228,6 +3274,35 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    // The one button that is not a conversation list: it lives in the official
+    // footer action row, next to the native settings button, and flips the mode
+    // both ways (ds-bot's `BotReturn` seat, kept mounted in both modes).
+    function EnkeepSwitch({ wide, form, setSidebarMode }) {
+      const readMode = () => {
+        const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
+        return value.sidebarMode === 'official' ? 'official' : 'enkeep'
+      }
+      const [mode, setMode] = React.useState(readMode)
+      React.useEffect(() => {
+        if (!form || typeof form.subscribe !== 'function') return undefined
+        const sync = () => setMode(readMode())
+        sync()
+        return form.subscribe(sync)
+      }, [form])
+      const enkeep = mode === 'enkeep'
+      const label = enkeep ? '官方侧栏' : 'Enkeep 左栏'
+      return h('button', {
+        type: 'button',
+        'data-enkeep-switch': true,
+        'data-mode': mode,
+        title: enkeep ? '切换到官方侧栏' : '切回 Enkeep 左栏',
+        'aria-label': enkeep ? '切换到官方侧栏' : '切回 Enkeep 左栏',
+        onClick: () => setSidebarMode(enkeep ? 'official' : 'enkeep'),
+      },
+        h('span', { 'data-enkeep-switch-mark': true }, h(EnkeepMark, { size: 16 })),
+        wide ? h('span', { 'data-enkeep-switch-label': true }, label) : null)
+    }
+
     // Config-driven double mode. The mechanism is ds-bot's: registering into a
     // child seat shadows it while mounted, and the official content comes back as
     // soon as the registration is disposed. Our single state source is the
@@ -3238,66 +3313,43 @@ window.__ModuleLoader__.load({
         return value.sidebarMode === 'official' ? 'official' : 'enkeep'
       }
       let mode = readMode()
-      let stopSlot = null
-      let stopRestore = null
+      let stopSeats = []
       const freePriority = (entries, priority) => {
         const taken = entries.map((entry) => (entry.options && entry.options.priority !== undefined ? entry.options.priority : 0) - 1)
         return Math.min(priority, ...taken)
       }
+      // Register a shadow of `seat`; `entries()` only reports what is currently
+      // declared by others, so the priority is recomputed per seat.
+      const shadow = (seat, component, options = {}) => ctx.slots.inject(seat, () => ctx.slots.register(Object.assign({
+        name: seat,
+        priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries(seat) : [], -100),
+      }, options), component))
       const mount = () => {
         document.documentElement.setAttribute('data-enkeep-surface', '')
-        stopSlot = ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
-          name: 'sidebar.workspaces',
-          priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries('sidebar.workspaces') : [], -100),
-          inject: () => ({ form, setSidebarMode: setMode, actions }),
-        }, (props) => h(EnkeepWorkspaces, {
-          wide: props.wide !== false,
-          expandSidebar: props.expandSidebar,
-          form: props.form,
-          setSidebarMode: props.setSidebarMode,
-          actions: props.actions,
-          useSessions: props.useSessions,
-          useSessionStatus: props.useSessionStatus,
-          useWorkspaces: props.useWorkspaces,
-        })))
+        stopSeats = [
+          shadow('sidebar.brand.mark', EnkeepMark),
+          shadow('sidebar.brand.name', EnkeepBrandName),
+          shadow('sidebar.workspaces', (props) => h(EnkeepWorkspaces, {
+            wide: props.wide !== false,
+            form: props.form,
+            actions: props.actions,
+            useSessions: props.useSessions,
+            useSessionStatus: props.useSessionStatus,
+            useWorkspaces: props.useWorkspaces,
+          }), { inject: () => ({ form, actions }) }),
+        ]
       }
       const unmount = () => {
         document.documentElement.removeAttribute('data-enkeep-surface')
-        if (stopSlot === null) return
-        const stop = stopSlot
-        stopSlot = null
-        stop()
-      }
-      // Official mode is persisted, so it needs its own way back: a footer action
-      // (additive list seat of the official shell) that flips the config again.
-      const mountRestore = () => {
-        if (stopRestore !== null) return
-        stopRestore = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action',
-          id: 'enkeep-restore',
-          order: 10,
-          inject: () => ({ setSidebarMode: setMode }),
-        }, ({ setSidebarMode }) => h('button', {
-          type: 'button',
-          'data-enkeep-restore': true,
-          title: '切回 Enkeep 左栏',
-          'aria-label': '切回 Enkeep 左栏',
-          onClick: () => setSidebarMode('enkeep'),
-        }, 'E')))
-      }
-      const unmountRestore = () => {
-        if (stopRestore === null) return
-        const stop = stopRestore
-        stopRestore = null
-        stop()
+        const stops = stopSeats
+        stopSeats = []
+        stops.forEach((stop) => { if (typeof stop === 'function') stop() })
       }
       const reconcile = () => {
         if (mode === 'enkeep') {
-          unmountRestore()
-          if (stopSlot === null) mount()
+          if (stopSeats.length === 0) mount()
         } else {
           unmount()
-          mountRestore()
         }
       }
       function setMode(next) {
@@ -3311,25 +3363,29 @@ window.__ModuleLoader__.load({
             mode = previous
             reconcile()
           }
-        }).catch(() => {
-          mode = previous
-          reconcile()
         })
       }
-      const off = form.subscribe(() => {
+      const stopSub = form.subscribe(() => {
         const next = readMode()
-        if (next !== mode) {
-          mode = next
-          reconcile()
-        }
+        if (next === mode) return
+        mode = next
+        reconcile()
       })
       reconcile()
+      // Mounted once, independent of mode: without it official mode would be a
+      // one-way door (the config is persisted, so a reload keeps it).
+      const stopSwitch = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action',
+        id: 'enkeep-switch',
+        order: -300,
+        inject: () => ({ form, setSidebarMode: setMode }),
+      }, EnkeepSwitch))
       return {
         setMode,
         dispose() {
-          off()
+          stopSub()
           unmount()
-          unmountRestore()
+          stopSwitch()
         },
       }
     }
