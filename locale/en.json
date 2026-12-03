@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Enkeep",
-    "description": "Toggle the chat column between native and wide layout, with a sidebar launcher you can hide in settings.",
+    "description": "Put the activity list in a custom left column with a one-click switch back to the official sidebar, plus chat width control.",
     "detail": "docs/DETAIL.md"
   }
 }

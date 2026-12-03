@@ -35,11 +35,13 @@ export const inject = ['webServer']
 
 export const Config = Schema.object({
   chatWidth: Schema.union(['narrow', 'wide']).default('wide').volatile(),
-  showLauncher: Schema.boolean().default(true).volatile(),
-  // 活动区悬浮条：会话“更新于 N 小时内”的时间窗口（小时）。
+  // 左栏模式：enkeep=我们的左侧栏覆盖官方侧栏；official=恢复官方侧栏。
+  // volatile + configForms 写入即时生效，宿主保留 raw config 供重启恢复。
+  sidebarMode: Schema.union(['enkeep', 'official']).default('enkeep').volatile(),
+  // 活动左栏：会话“更新于 N 小时内”的时间窗口（小时）。
   // 必须是 volatile，否则 Client configForms 的写入会被 Host 拒绝。
   activityWindowHours: Schema.number().step(1).min(1).max(720).default(24).volatile(),
-  // 活动区悬浮条最多显示的会话数（默认 20，1~200）。
+  // 活动左栏最多显示的会话数（默认 20，1~200）。
   // volatile：设置页改后即时生效，无需重启 web。
   activityItemLimit: Schema.number().step(1).min(1).max(200).default(20).volatile(),
   // 下区「当前对话的外派对话」列表独立上限（默认 10，1~200）。与 activityItemLimit
@@ -58,14 +60,14 @@ export function apply(ctx, config) {
   // consumed there via configForms; here we only keep a diagnostic trace.
   ctx.on('loader/volatile-update', () => {
     const width = config.chatWidth.get()
-    const launcher = config.showLauncher.get()
+    const sidebarMode = config.sidebarMode.get()
     const hours = config.activityWindowHours.get()
     const itemLimit = config.activityItemLimit.get()
     const dispatchLimit = config.dispatchItemLimit.get()
     const words = config.showCommonWords.get()
     const quickN = config.quickPromptCount.get()
     const sendMode = config.showSendModeButtons.get()
-    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s showLauncher=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s quickPromptCount=%s showSendModeButtons=%s', width, launcher, hours, itemLimit, dispatchLimit, words, quickN, sendMode)
+    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s quickPromptCount=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, quickN, sendMode)
   })
 
   installWordRoutes(ctx)

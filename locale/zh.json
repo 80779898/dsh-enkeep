@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Enkeep",
-    "description": "在原生与宽屏之间切换聊天区宽度，并提供可在设置中隐藏的侧栏入口按钮。",
+    "description": "把活动会话列表放进左侧栏，支持一键切换回官方侧栏，并可切换聊天区宽度。",
     "detail": "docs/DETAIL.md"
   }
 }

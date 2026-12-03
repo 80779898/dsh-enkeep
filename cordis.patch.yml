@@ -3,7 +3,7 @@
       name: dsh-enkeep
       config:
         chatWidth: wide
-        showLauncher: true
+        sidebarMode: enkeep
         activityWindowHours: 24
         showCommonWords: true
         quickPromptCount: 6

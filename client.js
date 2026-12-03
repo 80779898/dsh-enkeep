@@ -7,11 +7,10 @@
  *      overrides --dsh-chat-content-width directly on [data-conversation-content]
  *      (body-level overrides fail: the conversation DIV defines that variable
  *      itself, and 100% resolves in differing containing blocks).
- *   2) Sidebar launcher button: a sidebar.panellist entry that opens a panel in
- *      the center column, with visibility controlled by the showLauncher config.
- *   3) Activity bar: an always-on floating strip on shell.overlay listing the
- *      few sessions that are recent / running / unread (completionUnread),
- *      labeled "dir: title", clicking one opens that conversation.
+ *   2) Activity left column: our own occupant of the `sidebar` single slot lists
+ *      recent / running / unread conversations, with the official settings entry
+ *      kept at the bottom and the native collapse/widen behaviour preserved.
+ *      `sidebarMode` switches between our column and the official sidebar.
  *
  * State is the Host plugin's volatile Config, read/written through
  * ctx.configForms.get('enkeep') — no custom RPC, no state file.
@@ -107,54 +106,55 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
-    // --- Activity bar CSS (常驻悬浮条) --------------------------------------
-    // shell.overlay 覆盖层本身 click-through：根元素必须显式开启 pointer-events
-    // 才能点中条目。定位用文档化 CSS 变量贴住侧栏内侧，避免读取别的插件 DOM。
+    // --- Left column CSS (scoped to our own sidebar root) -------------------
+    // 所有选择器都挂在 [data-enkeep-sidebar] 下；样式常驻，模式切换只挂/撤组件。
     const ACTIVITY_STYLE_ID = 'enkeep-activity'
     const ACTIVITY_CSS = [
-      '[data-enkeep-activity-bar]{',
-      'position:absolute;top:calc(var(--dsh-frame-overlay-top, 0px) + 8px);',
-      // 浮动条固定在右侧一个常量位置：不再随侧栏展开/收起/隐藏而移动。
-      // 侧栏已回到左边（sb-01 卸载），旧的 right:sidebar宽 逻辑会让它横跳。
-      'right:calc(var(--dsh-sidebar-inline-padding, 12px) + 8px);',
-      'width:380px;max-width:calc(100vw - 32px);z-index:40;',
-      'display:flex;flex-direction:column;gap:4px;padding:8px;',
-      'border:1px solid var(--dsw-alias-border-l3);border-radius:10px;',
-      'background:color-mix(in srgb, var(--dsw-alias-bg-layer-2, #202124) 94%, #000);',
-      'box-shadow:0 4px 20px rgba(0,0,0,.28);pointer-events:auto;',
-      'opacity:1;}',
-      // 侧栏折叠时浮动条位置保持不变：覆盖回与基础规则相同的固定 right 值，
-      // 确保原生折叠态的任何 right 声明都不会让它横跳。
-      '[data-sidebar-collapsed] [data-enkeep-activity-bar]{right:calc(var(--dsh-sidebar-inline-padding, 12px) + 8px);}',
-      // Web 侧边栏"完全隐藏"：原生收起仍留 56px 图标栏，这里把 frame 的
-      // 侧栏列强制压到 0。官方默认布局侧栏是第一列（sidebar|center|rightbar），
-      // 故 fallback 压第一列。覆盖写在样式表 !important 规则里，不改写 React
-      // 的 grid-template-columns 内联声明；重绘时由 observer 重算变量。
-      // fallback 只是防「变量意外缺失导致整条声明失效」的兜底；正常流程下
-      // 变量一定先于标记写入，且解析失败时压根不打标记，故不会误伤中列。
-      '[data-enkeep-sidebar-hidden]{',
-      'grid-template-columns:var(--dsh-enkeep-grid-cols, 0px minmax(0px, 1fr) minmax(0px, 0px))!important;}',
-      '[data-enkeep-sidebar-hidden] [data-enkeep-sidebar-col]{border-right-color:transparent!important;}',
-      // 原生状态保持不动，侧栏拖拽手柄不会自行消失，这里用稳定钩子直接隐藏。
-      '[data-enkeep-sidebar-hidden] [data-side="sidebar"]{display:none!important;}',
-      // 隐藏时浮动条位置同样保持不变，与展开/收起一致。
-      'html [data-enkeep-sidebar-hidden] [data-enkeep-activity-bar]{',
-      'right:calc(var(--dsh-sidebar-inline-padding, 12px) + 8px);}',
+      '[data-enkeep-sidebar]{',
+      'box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:4px;',
+      'padding:6px var(--dsh-sidebar-inline-padding, 12px);font-size:13px;color:inherit;}',
+      '[data-enkeep-sidebar-header]{display:flex;align-items:center;gap:6px;flex:none;',
+      'min-height:28px;padding:0 2px 2px;user-select:none;}',
+      '[data-enkeep-sidebar-title]{flex:1 1 auto;min-width:0;overflow:hidden;',
+      'text-overflow:ellipsis;white-space:nowrap;font-weight:600;}',
+      '[data-enkeep-sidebar-mode],[data-enkeep-sidebar-toggle]{',
+      'border:0;background:transparent;color:inherit;cursor:pointer;flex:none;',
+      'width:26px;height:26px;border-radius:6px;padding:0;font-size:11px;',
+      'display:inline-flex;align-items:center;justify-content:center;}',
+      '[data-enkeep-sidebar-mode]:hover,[data-enkeep-sidebar-toggle]:hover{',
+      'background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-sidebar-footer]{flex:none;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l3);}',
+      '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
+      'flex:1 1 auto;min-height:0;}',
+      '[data-enkeep-activity-scroll]{flex:1 1 auto;min-height:0;overflow:auto;',
+      'overscroll-behavior:contain;}',
       '[data-enkeep-activity-head]{display:flex;align-items:center;gap:6px;',
-      // opacity 作用于整棵子树且子元素无法撤销，故头部不再整体 .75 弱化——
-      // 这正是 Tab 文字（tertiary / business-primary）被二次压暗、看不清的根因。
-      // 计数与头部按钮各自补回 .75，保持原先的视觉层级，Tab 则全亮度显示。
-      'font-size:12px;opacity:1;padding:0 2px 2px;cursor:move;user-select:none;}',
+      'font-size:12px;opacity:1;padding:0 2px 2px;user-select:none;}',
       '[data-enkeep-activity-head] > span{opacity:.75;}',
-      // Dragging state: stronger shadow + grabbing cursor; transform is set inline
-      // on the bar by the component (叠加在默认 CSS 定位之上).
-      '[data-enkeep-activity-bar][data-dragging]{cursor:grabbing;',
-      'box-shadow:0 10px 32px rgba(0,0,0,.42);transition:none;}',
       '[data-enkeep-activity-head] strong{font-weight:600;}',
-      // 上下分栏：公共拖拽头不随列表移动。
-      // 上区列表**不滚动**：设置多少条就显示多少条（置顶全部 + 普通 N 条），
-      // 由浮动框自然撑开高度；内部不出现滚动条。
-      '[data-enkeep-activity-list]{overflow:visible;}',
+      // 上区列表独立滚动；标题行与底部官方设置行固定。
+      // 56px rail：只保留状态点与紧凑图标，文字/计数/下区全部隐藏。
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-title],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-mode],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-head],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-count],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-row-actions],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-label],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-count],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-dispatch-panel]{display:none!important;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
+      'justify-content:center;padding:5px 2px;}',
+      // 桌面壳：frame 已为 Windows 标题栏留出 padding，这里不重复避让；
+      // Windows 收起后侧栏列宽为 0，展开键要像官方一样固定在标题栏里。
+      'html[data-windows-titlebar] [data-sidebar-collapsed] [data-enkeep-sidebar-toggle]{',
+      'position:fixed;left:12px;top:calc((var(--dsh-windows-titlebar-height) - 28px) / 2);',
+      'z-index:30;width:28px;height:28px;background:var(--dsw-alias-bg-layer-2, transparent);',
+      '-webkit-app-region:no-drag;}',
+      // macOS 收起态由 AppFrame 的 shell.leading 承担展开键。
+      'html[data-platform=darwin]:has([data-shell-leading]) [data-enkeep-sidebar][data-collapsed] [data-enkeep-sidebar-toggle]{display:none;}',
       // 下区面板（当前对话的外派对话）：视觉沿用活动区变量，选择器与上区完全隔离。
       '[data-enkeep-dispatch-panel]{display:flex;flex-direction:column;',
       'border-top:1px solid var(--dsw-alias-border-l3);padding-top:6px;margin-top:2px;}',
@@ -815,7 +815,7 @@ window.__ModuleLoader__.load({
       const parts = String(cwd).replace(/[\\/]+$/, '').split(/[\\/]/)
       return parts[parts.length - 1] || ''
     }
-    // Shared label for the activity-bar item and the composer current-session
+    // Shared label for the activity list item and the composer current-session
     // chip: "dir: title", falling back to dir / displayTitle / id when no title.
     function sessionLabel(row, id) {
       const dir = dirName(row && row.cwd)
@@ -954,19 +954,6 @@ window.__ModuleLoader__.load({
         // panel's selection reconciliation; the two groups above are untouched.
         current,
       }
-    }
-
-    // --- Sidebar icon component (module-scope stable function) ---------------
-    // Rendered inside the owner's clickable PanelRow, so this must be an SVG,
-    // not a nested button — the owner handles selectPanel(id) on click.
-    function EnkeepSidebarIcon({ size = 18 }) {
-      return h('svg', {
-        className: 'enkeep-sidebar-icon', 'aria-hidden': true, focusable: false,
-        width: size, height: size, viewBox: '0 0 36 36', fill: 'none',
-        stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
-      },
-        h('path', { d: 'M10 6.5h16a1.5 1.5 0 0 1 1.5 1.5v21.2a1 1 0 0 1-1.55.83L18 24.1l-7.95 5.93A1 1 0 0 1 8.5 29.2V8A1.5 1.5 0 0 1 10 6.5Z' }),
-        h('path', { d: 'm13.4 15.6 3.1 3.1 6.1-6.1' }))
     }
 
     // Uniform header icons: one viewBox + stroke width for every glyph, so the
@@ -1221,7 +1208,7 @@ window.__ModuleLoader__.load({
     }
 
     // --- Active-derived sessions store (read-only ?all=1 stats) ---------------
-    // One factory-scope singleton shared by every ActivityBar: a single 5s poll
+    // One factory-scope singleton shared by every ActivityList: a single 5s poll
     // fetches per-source-session ACTIVE derived-task counts, so an assistant row
     // whose own agent stopped can still show as ongoing while its workers run.
     // Same single-flight / seq / abort / visibility discipline as AssistantTaskStats.
@@ -1329,7 +1316,7 @@ window.__ModuleLoader__.load({
     function DispatchPanel({ selectedId, selectedIdRef, isAssistant, registerClear,
       sessions, statuses, archivedIds, lowerCollapsed, onToggleLower, dispatchLimit,
       activeWorkerId, onOpenWorker }) {
-      // Issue ④: sessions/statuses snapshots are subscribed ONCE in ActivityBar
+      // Issue ④: sessions/statuses snapshots are subscribed ONCE in ActivityList
       // and passed down. A child re-renders together with its parent, so the
       // cross-render result is byte-for-byte identical without two extra (s)=>s
       // subscriptions here.
@@ -1341,7 +1328,7 @@ window.__ModuleLoader__.load({
       const [fetchNonce, setFetchNonce] = React.useState(0)
       const seqRef = React.useRef(dispatchSeq)
 
-      // Registered with ActivityBar: its row onClick calls this SYNCHRONOUSLY,
+      // Registered with ActivityList: its row onClick calls this SYNCHRONOUSLY,
       // before the async fetch, so old rows vanish in the same render frame and
       // any in-flight response is invalidated before a new one is issued.
       const clearNow = React.useCallback(() => {
@@ -1568,54 +1555,7 @@ window.__ModuleLoader__.load({
       return h('div', { 'data-enkeep-composer-current': true }, quick)
     }
 
-    // --- Activity bar: always-on floating strip of active sessions -----------
-    // Standard hook props (useSessions/useSessionStatus/useWorkspaces) are injected
-    // by the renderer into every shell.overlay slot component — no service inject.
-    // Draggable position is stored enkeep-owned. {x,y} is a pixel offset applied
-    // on top of the default CSS position via transform, so default placement stays
-    // identical until the user drags; double-click the header resets to {0,0}.
-    const ACTIVITY_POS_KEY = 'dsh.enkeep.activity.pos.v1'
-    function readActivityPos() {
-      try {
-        const raw = localStorage.getItem(ACTIVITY_POS_KEY)
-        const v = raw ? JSON.parse(raw) : null
-        if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) return { x: v.x, y: v.y }
-      } catch (e) { /* ignore */ }
-      return { x: 0, y: 0 }
-    }
-    function writeActivityPos(p) {
-      try { localStorage.setItem(ACTIVITY_POS_KEY, JSON.stringify(p)) } catch (e) { /* ignore */ }
-    }
-
-    // Web 侧边栏"完全隐藏"开关（独立于原生收起/展开）：记住用户选择，刷新后保持。
-    const SIDEBAR_HIDE_KEY = 'dsh.enkeep.sidebar.hidden.v1'
-    function readSidebarHidden() {
-      try { return localStorage.getItem(SIDEBAR_HIDE_KEY) === '1' } catch (e) { return false }
-    }
-    function writeSidebarHidden(v) {
-      try { localStorage.setItem(SIDEBAR_HIDE_KEY, v ? '1' : '0') } catch (e) { /* ignore */ }
-    }
-    // 从 shell.bottom 反查 AppFrame（bottomRow 是 frame 的直接子节点，带稳定 data 钩子）。
-    function getAppFrame() {
-      const bottom = typeof document !== 'undefined' && document.querySelector('[data-shell-bottom]')
-      return bottom && bottom.parentElement ? bottom.parentElement : null
-    }
-    // 把 frame 内联 grid-template-columns 的「侧栏列」改成 0px。
-    // 官方默认布局（sb-01 补丁已卸载）列顺序 = sidebar|center|rightbar，
-    // 侧栏是第一列，形如 "280px minmax(0px, 1fr) minmax(0px, 0px)"。
-    // 旧实现把「最后一段 px」当成侧栏——那是侧栏移右时的顺序；如今末段是
-    // minmax(0px, 0px)（带括号），正则匹配不到 → 返回 null → 按钮完全失效。
-    // 新版只压第一列（侧栏），并要求它是纯 px 宽度才动手，避免误伤轨道。
-    // React 内联值始终是原生宽度，我们的覆盖在样式表里用 !important，互不污染。
-    function sidebarGridWithZeroTrack(frame) {
-      const gtc = frame && frame.style ? frame.style.gridTemplateColumns : ''
-      const tracks = String(gtc || '').trim().split(/\s+/)
-      if (!tracks.length || !/^\d+px$/.test(tracks[0])) return null
-      tracks[0] = '0px'
-      return tracks.join(' ')
-    }
-
-    // Enkeep-private pinned SessionId set (drives activity-bar pinned zone + lock).
+    // Enkeep-private pinned SessionId set (drives activity list pinned zone + lock).
     // Independent of the official registry pin set: we only call official pin/unpin.
     //
     // Storage role (see STATE-PERSISTENCE-PLAN.md): the authoritative list lives
@@ -1758,7 +1698,7 @@ window.__ModuleLoader__.load({
 
       return { subscribe, getSnapshot, start, load, set }
     }
-    // Factory-scope singleton: every ActivityBar mount shares one store, so a
+    // Factory-scope singleton: every ActivityList mount shares one store, so a
     // remount cannot open a rival copy that overwrites the other's state.
     let pinnedStoreSingleton = null
     function getPinnedStore() {
@@ -1881,7 +1821,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ActivityBar({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
+    function ActivityList({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
       // 活动区 tab：第一个是对话（原列表），第二个是工作区；选中态只影响 +A/+S 新会话目录。
       const [activityTab, setActivityTab] = React.useState('conversations')
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
@@ -1900,16 +1840,12 @@ window.__ModuleLoader__.load({
       const clearLower = () => {
         if (typeof clearLowerRef.current === 'function') clearLowerRef.current()
       }
-      const [sidebarHidden, setSidebarHidden] = React.useState(readSidebarHidden)
       const [, setTick] = React.useState(0)
       const [hours, setHours] = React.useState(24)
       const [itemLimit, setItemLimit] = React.useState(DEFAULT_ITEM_LIMIT)
       const [dispatchLimit, setDispatchLimit] = React.useState(DEFAULT_DISPATCH_LIMIT)
       const [busy, setBusy] = React.useState(false)
       const busyRef = React.useRef(false)
-      const [pos, setPos] = React.useState(readActivityPos)
-      const [dragging, setDragging] = React.useState(false)
-      const dragRef = React.useRef(null)
       // Pinned set + dialogs (row actions). The authoritative list lives on the
       // Host now (dsh-enkeep-state.json); the store seeds from localStorage so
       // the first frame still shows the last-known pins instead of an empty list.
@@ -1987,99 +1923,6 @@ window.__ModuleLoader__.load({
         window.addEventListener('focus', onFocus)
         return () => { clearInterval(timer); window.removeEventListener('focus', onFocus) }
       }, [])
-
-      // Web 侧边栏完全隐藏（纯声明式）：只打 DOM/CSS 标记，不调用原生 toggleSidebar。
-      // 原生状态保持不动 → 没有双切/异步属性滞后/卸载误恢复等问题；“显示”即移除标记、
-      // 精确回到用户原来的状态（展开还是 56px 图标栏都保持原样）。拖拽手柄用 CSS 隐藏。
-      React.useEffect(() => {
-        if (!sidebarHidden || typeof document === 'undefined') return undefined
-        const frame = getAppFrame()
-        if (!frame) return undefined
-
-        // 解析不出列宽就不打标记（宁可不隐藏），避免 CSS fallback 误伤右栏轨道。
-        const initial = sidebarGridWithZeroTrack(frame)
-        if (!initial) return undefined
-
-        // 定位真正的侧栏列：官方布局里它是 frame 的直接子元素、class 含
-        // "sidebarCol"（索引 0）。旧代码用 bottom.previousElementSibling，在
-        // sb-01「侧栏在右」时代侥幸正确；卸载后它指向 rightbarCol——标记打错
-        // 目标。改为按稳定语义查找，不依赖它在第几列。
-        const sidebarCol = [...frame.children].find(
-          (c) => typeof c.className === 'string' && c.className.includes('sidebarCol'))
-        if (sidebarCol) sidebarCol.setAttribute('data-enkeep-sidebar-col', '')
-
-        const sync = () => {
-          const next = sidebarGridWithZeroTrack(frame)
-          if (next && frame.style.getPropertyValue('--dsh-enkeep-grid-cols') !== next) {
-            frame.style.setProperty('--dsh-enkeep-grid-cols', next)
-          }
-        }
-        sync()
-        frame.setAttribute('data-enkeep-sidebar-hidden', '')
-
-        // 原生重绘（缩放/右侧栏开合/拖动）会改写内联列宽，跟随重算变量。
-        const obs = new MutationObserver(() => {
-          if (frame.hasAttribute('data-enkeep-sidebar-hidden')) sync()
-        })
-        obs.observe(frame, { attributes: true, attributeFilter: ['style'] })
-
-        return () => {
-          obs.disconnect()
-          frame.removeAttribute('data-enkeep-sidebar-hidden')
-          frame.style.removeProperty('--dsh-enkeep-grid-cols')
-          if (sidebarCol) sidebarCol.removeAttribute('data-enkeep-sidebar-col')
-        }
-      }, [sidebarHidden])
-
-      // Ref mirror: no side effect inside the state updater (StrictMode double-invoke),
-      // and rapid double-clicks always flip from the latest committed value.
-      const sidebarHiddenRef = React.useRef(sidebarHidden)
-      const onToggleSidebarHide = () => {
-        const next = !sidebarHiddenRef.current
-        sidebarHiddenRef.current = next
-        writeSidebarHidden(next)
-        setSidebarHidden(next)
-      }
-
-      // Drag the bar by its header. Pointer listeners live on window for the
-      // duration of a drag so the cursor can leave the element; cleaned up on
-      // pointerup and on unmount (HMR safe).
-      React.useEffect(() => {
-        const onMove = (e) => {
-          const d = dragRef.current
-          if (!d) return
-          const next = { x: d.px + (e.clientX - d.cx), y: d.py + (e.clientY - d.cy) }
-          setPos(next)
-          writeActivityPos(next)
-        }
-        const onUp = () => {
-          if (!dragRef.current) return
-          dragRef.current = null
-          setDragging(false)
-        }
-        window.addEventListener('pointermove', onMove)
-        window.addEventListener('pointerup', onUp)
-        window.addEventListener('pointercancel', onUp)
-        return () => {
-          window.removeEventListener('pointermove', onMove)
-          window.removeEventListener('pointerup', onUp)
-          window.removeEventListener('pointercancel', onUp)
-        }
-      }, [])
-      const onDragStart = (e) => {
-        if (e.button !== 0) return
-        // Let header buttons (new / workspace / settings / collapse) work normally.
-        if (e.target && typeof e.target.closest === 'function' && e.target.closest('button')) return
-        dragRef.current = { cx: e.clientX, cy: e.clientY, px: pos.x, py: pos.y }
-        setDragging(true)
-        if (typeof e.preventDefault === 'function') e.preventDefault()
-      }
-      const resetPos = (e) => {
-        if (e && e.target && typeof e.target.closest === 'function' && e.target.closest('button')) return
-        const zero = { x: 0, y: 0 }
-        setPos(zero)
-        writeActivityPos(zero)
-      }
 
       // --- Row actions: pin / archive / rename ---
       // Debounce entry points: official calls are fire-and-forget (busyRef is
@@ -2215,15 +2058,12 @@ window.__ModuleLoader__.load({
       // 传有序数组而非 Set：置顶区排序需要「最近置顶在最上」的顺序信息。
       const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinned, itemLimit, activeDerived)
       const items = groups.conversations
-      const hasItems = items.length > 0
 
       // 工作区 tab：排除派任务目录（固定前缀与 dsh-assistant 约定一致）。
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
       const TASK_DIR_PREFIX = 'da-task-'
       const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
-      // 原始工作区数量用于"是否显示活动区"判断：即使全部是任务目录（过滤后为空），
-      // 也必须保留 +A/+S 与新增工作区入口，否则用户无法新增工作区。
-      const hasAnyWorkspace = !!(ws && Array.isArray(ws.items) && ws.items.length)
+      // 工作区 tab 始终可用：即使全部是任务目录（过滤后为空），+A/+S 与新增工作区入口仍保留。
       const workspaceItems = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
       const workspaceListNode = !collapsed ? (workspaceItems.length
         ? workspaceItems.map((w) => {
@@ -2298,29 +2138,10 @@ window.__ModuleLoader__.load({
         setSelectedId(groups.current)
       }, [groups.current])
 
-      // 整条隐藏：上区无条目、且下区未处于激活态、且无对话框时才隐藏。
-      // 步骤6(a)写「只看上区」，但同一步(c)#3 与矩阵 A15 明确要求「上区空、下区
-      // 有内容时活动区仍渲染」，故以验收矩阵为准：下区激活时也保留整条。
-      const currentWorkerRow = groups.current && sessions && sessions.byId ? sessions.byId[groups.current] : undefined
-      // 冷启动恰好停在 worker 会话时 selectedId 仍为空、下区不渲染，但整条活动区必须
-      // 保留（否则用户失去新建/设置入口）——把 worker current 一并算作激活态。
-      const workerCurrentActive = !!(groups.current && isAssistantWorkerSession(groups.current, currentWorkerRow))
-      const lowerActive = !!(selectedId && isAssistant) || workerCurrentActive
-      // 工作区 tab 必须有入口：即使对话列表为空，只要有工作区就保留整条活动区，
-      // 否则 tab 与 +A/+S 一起消失，用户无法查看/新增工作区。
-      if (!hasItems && !hasAnyWorkspace && !lowerActive && !confirmArchive && !stopArchiveTarget && !archiveError && !confirmWorkspaceDelete && !workspaceDeleteError && !renameTarget) return null
+      // 左栏始终渲染：空会话/空工作区时保留头部动作与空态，不再整条隐藏。
 
-      return h('div', {
-        'data-enkeep-activity-bar': true,
-        'data-dragging': dragging ? true : undefined,
-        title: '拖动标题栏可移动位置，双击标题栏复位',
-        style: { transform: `translate(${pos.x}px, ${pos.y}px)` },
-      },
-        h('div', {
-          'data-enkeep-activity-head': true,
-          onPointerDown: onDragStart,
-          onDoubleClick: resetPos,
-        },
+      return h('div', { 'data-enkeep-activity-list': true },
+        h('div', { 'data-enkeep-activity-head': true },
           // 活动区 tab：对话（原列表，默认）/ 工作区（排除派任务目录）。
           // 计数跟随当前 tab；头部按钮行在两 tab 下均保留。
           h('div', { 'data-enkeep-activity-tabs': true },
@@ -2338,14 +2159,6 @@ window.__ModuleLoader__.load({
             }, '工作区')),
           h('span', null, `${activityTab === 'workspaces' ? workspaceItems.length : items.length} 个`),
           h('div', { 'data-enkeep-activity-actions': true },
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              onClick: onToggleSidebarHide,
-              title: sidebarHidden ? '显示侧边栏' : '隐藏侧边栏',
-              'aria-label': sidebarHidden ? '显示侧边栏' : '隐藏侧边栏',
-              'aria-pressed': sidebarHidden,
-            }, h(HeaderIcon, { kind: sidebarHidden ? 'sidebar-show' : 'sidebar-hide' })),
             h('button', {
               type: 'button',
               'data-enkeep-activity-action': true,
@@ -2385,7 +2198,7 @@ window.__ModuleLoader__.load({
               title: collapsed ? '展开会话列表' : '收起会话列表',
               'aria-label': collapsed ? '展开会话列表' : '收起会话列表',
             }, h(HeaderIcon, { kind: collapsed ? 'expand' : 'collapse' })))),
-        h('div', { 'data-enkeep-activity-list': true },
+        h('div', { 'data-enkeep-activity-scroll': true },
           activityTab === 'workspaces' ? workspaceListNode : (!collapsed && (items.length
             ? items.map((it) =>
                 h('div', {
@@ -2459,16 +2272,14 @@ window.__ModuleLoader__.load({
           archivedIds: archived,
           lowerCollapsed,
           onToggleLower: () => setLowerCollapsed((v) => !v),
-          // 下区外派独立上限（ActivityBar 已订阅 dispatchItemLimit）。
+          // 下区外派独立上限（ActivityList 已订阅 dispatchItemLimit）。
           dispatchLimit,
           // 当前外派高亮 + 点击处理：不动 selectedId、不清空下区列表。
           activeWorkerId,
           onOpenWorker,
         }),
-        // Dialogs are portaled to document.body: the bar root carries a CSS
-        // transform (drag offset), which would otherwise make position:fixed
-        // resolve against the 300px bar instead of the viewport, and would trap
-        // z-index inside the overlay layer. Portaling escapes both.
+        // Dialogs are portaled to document.body so position:fixed and z-index
+        // resolve against the viewport, not the scrollable left-column subtree.
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
           h('div', { 'data-enkeep-modal': true, onClick: (e) => e.stopPropagation() },
             h('strong', null, '归档会话'),
@@ -3305,6 +3116,197 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // --- Shared actions, sidebar root and double-mode surface ----------------
+    // These were previously defined inside the floating-strip effect. They are
+    // lifted here so the left column can reuse the exact same public services.
+    function createEnkeepActions(ctx) {
+      const get = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
+      return {
+        openSession: (sessionId) => {
+          const uiWorkspace = get('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+            uiWorkspace.openSession(sessionId)
+          } else {
+            console.warn('[enkeep] uiWorkspace.openSession unavailable; cannot open session', sessionId)
+          }
+        },
+        newSession: (preset, workspaceId) => {
+          const uiWorkspace = get('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
+            if (preset) {
+              if (workspaceId) uiWorkspace.startSession(workspaceId, { agentPreset: preset })
+              else uiWorkspace.startSession(undefined, { agentPreset: preset })
+            } else uiWorkspace.startSession()
+          } else console.warn('[enkeep] uiWorkspace.startSession unavailable')
+        },
+        addWorkspace: async () => {
+          const uiWorkspace = get('uiWorkspace')
+          const workspaces = get('workspaces')
+          if (!uiWorkspace || typeof uiWorkspace.pickDirectory !== 'function' || !workspaces || typeof workspaces.create !== 'function') {
+            console.warn('[enkeep] add-workspace services unavailable'); return
+          }
+          const path = await uiWorkspace.pickDirectory()
+          if (path) await workspaces.create({ path })
+        },
+        openSettings: () => {
+          const layout = get('layout')
+          if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID)
+          else console.warn('[enkeep] layout.selectPanel unavailable; cannot open settings panel')
+        },
+        pinSession: (id) => {
+          const uiWorkspace = get('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.pinSession === 'function') return uiWorkspace.pinSession(id)
+          console.warn('[enkeep] uiWorkspace.pinSession unavailable'); return undefined
+        },
+        unpinSession: (id) => {
+          const uiWorkspace = get('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.unpinSession === 'function') return uiWorkspace.unpinSession(id)
+          console.warn('[enkeep] uiWorkspace.unpinSession unavailable'); return undefined
+        },
+        archiveSession: (id, options) => {
+          const uiWorkspace = get('uiWorkspace')
+          if (uiWorkspace && typeof uiWorkspace.archiveSession === 'function') {
+            return uiWorkspace.archiveSession(id, options)
+          }
+          throw new Error('uiWorkspace.archiveSession 服务不可用')
+        },
+        renameSession: async (id, title) => {
+          const sessionsSvc = get('sessions')
+          if (!sessionsSvc || typeof sessionsSvc.using !== 'function') {
+            throw new Error('sessions 服务不可用')
+          }
+          const result = await sessionsSvc.using(id, { source: 'workspaceOperation' }, (ref) => ref.binding.session.rename(title))
+          if (result && result.ok === false) throw new Error(result.error && result.error.message ? result.error.message : 'rename rejected')
+        },
+        deleteWorkspace: async (workspaceId) => {
+          const workspaces = get('workspaces')
+          if (!workspaces || typeof workspaces.delete !== 'function') {
+            throw new Error('workspaces.delete 服务不可用')
+          }
+          return workspaces.delete(workspaceId)
+        },
+      }
+    }
+
+    function EnkeepSidebarRoot({ collapsed, renderSlot, toggleSidebar, setSidebarMode, shortcutHint, actions, form, useSessions, useSessionStatus, useWorkspaces }) {
+      const wide = !collapsed
+      const label = wide ? '收窄侧边栏' : '展开侧边栏'
+      return h('div', {
+        'data-enkeep-sidebar': true,
+        'data-collapsed': collapsed ? true : undefined,
+      },
+        h('div', { 'data-enkeep-sidebar-header': true },
+          h('span', { 'data-enkeep-sidebar-title': true }, wide ? '对话' : 'E'),
+          wide ? h('button', {
+            type: 'button',
+            'data-enkeep-sidebar-mode': true,
+            title: '切换到官方侧栏',
+            'aria-label': '切换到官方侧栏',
+            onClick: () => setSidebarMode('official'),
+          }, '官方') : null,
+          h('button', {
+            type: 'button',
+            'data-enkeep-sidebar-toggle': true,
+            title: label,
+            'aria-label': label,
+            'aria-expanded': wide,
+            'aria-keyshortcuts': shortcutHint && shortcutHint.aria,
+            onClick: toggleSidebar,
+          }, h(HeaderIcon, { kind: wide ? 'sidebar-hide' : 'sidebar-show' }))),
+        h(ActivityList, {
+          form,
+          useSessions, useSessionStatus, useWorkspaces,
+          openSession: actions.openSession,
+          newSession: actions.newSession,
+          addWorkspace: actions.addWorkspace,
+          openSettings: actions.openSettings,
+          pinSession: actions.pinSession,
+          unpinSession: actions.unpinSession,
+          archiveSession: actions.archiveSession,
+          renameSession: actions.renameSession,
+          deleteWorkspace: actions.deleteWorkspace,
+        }),
+        h('div', { 'data-enkeep-sidebar-footer': true },
+          renderSlot('sidebar.settings', { wide })))
+    }
+
+    // Config-driven double mode (mechanism copied from ds-bot surface groups,
+    // simplified to one group and one state source: our volatile Config field).
+    function createSidebarSurface(ctx, form, actions, shortcutHint) {
+      const readMode = () => {
+        const value = form.getSnapshot().value || {}
+        return value.sidebarMode === 'official' ? 'official' : 'enkeep'
+      }
+      let mode = readMode()
+      let stopSlot = null
+      const freePriority = (entries, priority) => {
+        const taken = entries.map((entry) => (entry.options && entry.options.priority !== undefined ? entry.options.priority : 0) - 1)
+        return Math.min(priority, ...taken)
+      }
+      const mount = () => {
+        stopSlot = ctx.slots.inject('sidebar', () => ctx.slots.register({
+          name: 'sidebar',
+          priority: freePriority(typeof ctx.slots.entries === 'function' ? ctx.slots.entries('sidebar') : [], -100),
+          children: {
+            'sidebar.settings': { kind: 'single', scope: 'root' },
+          },
+          inject: () => ({
+            form,
+            toggleSidebar: () => {
+              const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined
+              if (layout && typeof layout.toggleSidebar === 'function') layout.toggleSidebar()
+            },
+            setSidebarMode: setMode,
+            shortcutHint,
+            actions,
+          }),
+        }, EnkeepSidebarRoot))
+      }
+      const reconcile = () => {
+        if (mode === 'enkeep' && stopSlot === null) mount()
+        else if (mode !== 'enkeep' && stopSlot !== null) {
+          const stop = stopSlot
+          stopSlot = null
+          stop()
+        }
+      }
+      function setMode(next) {
+        if (next !== 'enkeep' && next !== 'official') return
+        const previous = mode
+        if (previous === next) return
+        mode = next
+        reconcile()
+        void form.set('sidebarMode', next).then((accepted) => {
+          if (!accepted) {
+            mode = previous
+            reconcile()
+          }
+        }).catch(() => {
+          mode = previous
+          reconcile()
+        })
+      }
+      const off = form.subscribe(() => {
+        const next = readMode()
+        if (next !== mode) {
+          mode = next
+          reconcile()
+        }
+      })
+      reconcile()
+      return {
+        setMode,
+        dispose() {
+          off()
+          if (stopSlot) {
+            const stop = stopSlot
+            stopSlot = null
+            stop()
+          }
+        },
+      }
+    }
+
     // --- Settings UI: side tab bar, one independent config page per feature ---
     // Both the center panel (gear "设置" / plugin detail) and the global settings
     // section share this tabbed body so every feature gets its own page instead
@@ -3312,7 +3314,7 @@ window.__ModuleLoader__.load({
     const SETTINGS_TABS = [
       { id: 'prompts', label: '常用提示词' },
       { id: 'width', label: '聊天宽度' },
-      { id: 'activity', label: '浮动对话' },
+      { id: 'activity', label: '活动左栏' },
       { id: 'display', label: '显示与快捷栏' },
     ]
 
@@ -3321,7 +3323,7 @@ window.__ModuleLoader__.load({
       const [, force] = React.useState(0)
       React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
       const value = form.getSnapshot().value || {}
-      const show = value.showLauncher !== false
+      const sidebarMode = value.sidebarMode === 'official' ? 'official' : 'enkeep'
       const showWords = value.showCommonWords !== false
       const showSendMode = value.showSendModeButtons !== false
       const wide = value.chatWidth === 'wide'
@@ -3395,7 +3397,15 @@ window.__ModuleLoader__.load({
           h('p', { style: { fontSize: 12, opacity: 0.6, margin: 0 } }, `当前：${wide ? '宽屏' : '窄屏'}。设置保存在插件配置中，重启后保持。`))
       } else if (tab === 'activity') {
         pane = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-          h('div', { style: { fontWeight: 600 } }, '浮动对话时间窗'),
+          h('div', { style: { fontWeight: 600 } }, '活动左栏'),
+          h('div', null,
+            h('div', { style: { marginBottom: 6 } }, '左栏模式（两种模式均可在此切回）'),
+            h('div', { style: { display: 'flex', gap: 8 } },
+              choice(sidebarMode === 'enkeep', 'Enkeep 左栏', () => set('sidebarMode', 'enkeep')),
+              choice(sidebarMode === 'official', '官方侧栏', () => set('sidebarMode', 'official'))),
+            h('p', { style: { fontSize: 12, opacity: 0.6, margin: '6px 0 0' } },
+              'Enkeep 模式下不显示官方面板行（含定时任务总览入口）；需要时切官方侧栏即可恢复。')),
+          h('div', { style: { fontWeight: 600 } }, '会话时间窗'),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '时间窗（小时）'),
             numInput('activityWindowHours', 1, 720, hours),
@@ -3411,9 +3421,6 @@ window.__ModuleLoader__.load({
       } else {
         pane = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
           h('div', { style: { fontWeight: 600 } }, '显示与快捷栏'),
-          h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            h('input', { type: 'checkbox', checked: show, onChange: (e) => set('showLauncher', e.target.checked) }),
-            h('span', null, '显示侧栏按钮')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showWords, onChange: (e) => set('showCommonWords', e.target.checked) }),
             h('span', null, '显示常用词按钮（输入框右侧）')),
@@ -3436,7 +3443,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ekeep-set-pane' }, pane))
     }
 
-    // Center-column panel opened by the activity-bar gear ("设置") and the
+    // Center-column panel opened by the activity list gear ("设置") and the
     // plugin-detail action. onClose calls layout.selectPanel(null) -> conversation.
     function EnkeepPanel({ form, store, onClose }) {
       return h('div', { className: 'ekeep-set-root' },
@@ -3487,11 +3494,8 @@ window.__ModuleLoader__.load({
           return () => { stopSplit(); stopStyle() }
         }, 'enkeep: gitpanel-split')
 
-        // (2) Sidebar launcher + center panel. Structure follows dsh-im:
-        // one ctx.inject(['layout']) whose callback owns and returns a single
-        // disposer; the main keyed panel is the parent registration, and the
-        // sidebar.panellist row (same id as the panel key) is toggled by config.
-        // Guard for older/partial installations where layout is absent.
+        // (2) Center panel (still available via Settings → plugins → 打开 Enkeep).
+        // No sidebar.panellist row: the user asked for no panel rows.
         if (typeof ctx.inject === 'function') {
           ctx.inject(['layout'], (layoutCtx) =>
             layoutCtx.slots.inject('main', () => {
@@ -3505,28 +3509,7 @@ window.__ModuleLoader__.load({
                 inject: () => ({ form, store: wordStore, onClose: closePanel }),
               }, ({ form: f, store: s, onClose }) => h(EnkeepPanel, { form: f, store: s, onClose }))
 
-              let stopSidebar = null
-              const sync = () => {
-                const value = form.getSnapshot().value || {}
-                const want = value.showLauncher !== false
-                if (want && stopSidebar === null) {
-                  stopSidebar = layoutCtx.slots.inject('sidebar.panellist', () =>
-                    layoutCtx.slots.register({
-                      name: 'sidebar.panellist',
-                      id: PANEL_ID,
-                      order: 10,
-                      label: 'Enkeep',
-                    }, EnkeepSidebarIcon))
-                } else if (!want && stopSidebar !== null) {
-                  const stop = stopSidebar
-                  stopSidebar = null
-                  stop()
-                }
-              }
-              const stopSub = form.subscribe(sync)
-              sync()
-
-              // Also offer an explicit "open" action on our plugin detail page.
+              // Explicit "open" action on our plugin detail page stays intact.
               const stopActions = layoutCtx.slots.inject('plugins.detail.actions', () =>
                 layoutCtx.slots.register({
                   name: 'plugins.detail.actions',
@@ -3536,137 +3519,38 @@ window.__ModuleLoader__.load({
                 }, ({ onOpen }) => h('button', { type: 'button', onClick: onOpen }, '打开 Enkeep')))
 
               return () => {
-                stopSub()
-                stopSidebar?.()
                 stopActions()
                 unregisterPage()
               }
             }))
         }
 
-        // (3) Activity bar: always-on floating strip on shell.overlay (additive).
-        // openSession is resolved lazily at click time: the uiWorkspace service
-        // is shipped by client-ui-workspace and may mount after us; ctx.get +
-        // optional chain keeps us safe. Style install is idempotent + disposed.
+        // (3) Left column surface + last-prompt dock. The floating shell.overlay
+        // strip is gone; our sidebar occupant owns the activity list instead.
         ctx.effect(() => {
           const stopStyle = installActivityStyle()
-          const get = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
-          const openSession = (sessionId) => {
-            const uiWorkspace = get('uiWorkspace')
-            if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
-              uiWorkspace.openSession(sessionId)
-            } else {
-              console.warn('[enkeep] uiWorkspace.openSession unavailable; cannot open session', sessionId)
-            }
-          }
-          // New session: same public call the sidebar's Ctrl+N uses.
-          // Optional preset starts the session under a specific agent preset;
-          // optional workspaceId pins the new session to the selected workspace.
-          // No-arg keeps the original dsh-default behaviour (backwards compatible).
-          const newSession = (preset, workspaceId) => {
-            const uiWorkspace = get('uiWorkspace')
-            if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
-              if (preset) {
-                if (workspaceId) uiWorkspace.startSession(workspaceId, { agentPreset: preset })
-                else uiWorkspace.startSession(undefined, { agentPreset: preset })
-              } else uiWorkspace.startSession()
-            } else console.warn('[enkeep] uiWorkspace.startSession unavailable')
-          }
-          // Add workspace: the sidebar's addRequested flow is private; these two
-          // documented public calls produce the same result (pick dir -> adopt it).
-          const addWorkspace = async () => {
-            const uiWorkspace = get('uiWorkspace')
-            const workspaces = get('workspaces')
-            if (!uiWorkspace || typeof uiWorkspace.pickDirectory !== 'function' || !workspaces || typeof workspaces.create !== 'function') {
-              console.warn('[enkeep] add-workspace services unavailable'); return
-            }
-            const path = await uiWorkspace.pickDirectory()
-            if (path) await workspaces.create({ path })
-          }
-          // Settings: open our own Enkeep config panel via the same public call
-          // used by the plugin detail "打开 Enkeep" action (no global-settings API).
-          const openSettings = () => {
-            const layout = get('layout')
-            if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID)
-            else console.warn('[enkeep] layout.selectPanel unavailable; cannot open settings panel')
-          }
-          // Row actions: official pin/unpin/archive are public uiWorkspace methods.
-          const pinSession = (id) => {
-            const uiWorkspace = get('uiWorkspace')
-            if (uiWorkspace && typeof uiWorkspace.pinSession === 'function') return uiWorkspace.pinSession(id)
-            console.warn('[enkeep] uiWorkspace.pinSession unavailable'); return undefined
-          }
-          const unpinSession = (id) => {
-            const uiWorkspace = get('uiWorkspace')
-            if (uiWorkspace && typeof uiWorkspace.unpinSession === 'function') return uiWorkspace.unpinSession(id)
-            console.warn('[enkeep] uiWorkspace.unpinSession unavailable'); return undefined
-          }
-          // options (e.g. { stopActivity: true }) are forwarded as-is; the official
-          // archiveSession(sessionId, options = {}) applies its own default for
-          // undefined. Throw on a missing service so the caller's catch shows a
-          // visible failure instead of treating `undefined` as success (which
-          // would clear our local pinned set without actually archiving).
-          const archiveSession = (id, options) => {
-            const uiWorkspace = get('uiWorkspace')
-            if (uiWorkspace && typeof uiWorkspace.archiveSession === 'function') {
-              return uiWorkspace.archiveSession(id, options)
-            }
-            throw new Error('uiWorkspace.archiveSession 服务不可用')
-          }
-          // Rename uses the public low-level sessions.using(...).rename path —
-          // the official rename dialog trigger is an internal slot, not exposed.
-          // Workspace deletion uses the same public service the sidebar uses:
-          // workspaces.delete(workspaceId) — removes the registration only,
-          // keeping the folder and session logs.
-          const deleteWorkspace = async (workspaceId) => {
-            const workspaces = get('workspaces')
-            if (!workspaces || typeof workspaces.delete !== 'function') {
-              throw new Error('workspaces.delete 服务不可用')
-            }
-            return workspaces.delete(workspaceId)
-          }
-          const renameSession = async (id, title) => {
-            const sessionsSvc = get('sessions')
-            if (!sessionsSvc || typeof sessionsSvc.using !== 'function') {
-              throw new Error('sessions 服务不可用')
-            }
-            const result = await sessionsSvc.using(id, { source: 'workspaceOperation' }, (ref) => ref.binding.session.rename(title))
-            if (result && result.ok === false) throw new Error(result.error && result.error.message ? result.error.message : 'rename rejected')
-          }
-          const stopOverlay = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-            name: 'shell.overlay',
-            id: 'dsh-enkeep.activity-bar',
-            order: 100,
-            inject: () => ({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace }),
-          }, (props) => h(ActivityBar, {
-            form: props.form,
-            openSession: props.openSession,
-            newSession: props.newSession,
-            addWorkspace: props.addWorkspace,
-            openSettings: props.openSettings,
-            pinSession: props.pinSession,
-            unpinSession: props.unpinSession,
-            archiveSession: props.archiveSession,
-            renameSession: props.renameSession,
-            deleteWorkspace: props.deleteWorkspace,
-            useSessions: props.useSessions,
-            useSessionStatus: props.useSessionStatus,
-            useWorkspaces: props.useWorkspaces,
-          })))
-          // Last-prompt bar: register as an additive LIST entry in the same
-          // conversation.input.dock slot the git chip + task bar use, so the
-          // official layout stacks us in normal flow (never overlapping).
+          const actions = createEnkeepActions(ctx)
+          const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined
+          let shortcutHint
+          try {
+            const row = shortcuts && shortcuts.catalog && typeof shortcuts.catalog.getSnapshot === 'function'
+              ? shortcuts.catalog.getSnapshot().find((r) => r.id === 'sidebar.left.toggle')
+              : undefined
+            if (row) shortcutHint = { aria: row.aria }
+          } catch (e) { shortcutHint = undefined }
+          const surface = createSidebarSurface(ctx, form, actions, shortcutHint)
+          // Last-prompt bar stays in the additive dock slot — do not remove.
           const stopDock = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
             name: 'conversation.input.dock',
             id: 'enkeep-last-prompt',
             order: 200, // after git chip (100) / task bar → closest to input
           }, () => h(LastPromptDockBar)))
-          return () => { stopOverlay(); stopDock(); stopStyle() }
-        }, 'enkeep: activity bar')
+          return () => { surface.dispose(); stopDock(); stopStyle() }
+        }, 'enkeep: sidebar surface')
 
         // (3a) Last user prompt bar stylesheet: idempotent install + dispose.
         // The bar DOM itself is a React component registered into the additive
-        // conversation.input.dock list slot (see the activity-bar effect above)
+        // conversation.input.dock list slot (see the activity list effect above)
         // and lives in normal document flow, so it never overlaps other plugins
         // and is never clobbered by official message-list re-renders. Observer +
         // text extraction live in the component; this effect only owns the CSS.
