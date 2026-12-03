@@ -219,7 +219,7 @@ window.__ModuleLoader__.load({
       // 背景画在行容器而不是按钮上：对话行（[data-enkeep-activity-item]）就是这样，
       // 这样 hover 出现动作键、按钮收窄 20px 时，整行 244px 的背景仍然铺满。
       '[data-enkeep-activity-workspace-row]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-activity-workspace-row][data-selected]{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-activity-workspace-row][data-enkeep-current]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary, #4c8bf5) 22%, transparent);}',
       '[data-enkeep-workspace-label]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       // 所有头部按钮共用一个尺寸盒：22×22、15px SVG、无边框，保证视觉大小一致。
       '[data-enkeep-activity-action]{',
@@ -2039,6 +2039,18 @@ window.__ModuleLoader__.load({
         .map((w, index) => ({ w, index, at: workspaceActivityAt(w) }))
         .sort((a, b) => (b.at - a.at) || (a.index - b.index))
         .map((entry) => entry.w)
+      // 「当前工作区」与对话行的「当前对话」同义：优先用当前会话所属工作区自动推导，
+      // 用户手动点选某个工作区时以点选为准（它同时是「新建会话」的落点）。
+      // 没有打开任何会话时退回「最近活跃的对话所属工作区」，保证标记始终有意义。
+      // 只认列表里可见的工作区——外派会话属于 da-task-* 隐藏目录，推导结果不在列表里就不标。
+      const workspaceIdOfSession = (sid) => {
+        if (!sid) return null
+        const hit = workspaceItems.find((w) => w && Array.isArray(w.sessionIds) && w.sessionIds.indexOf(sid) >= 0)
+        return hit ? hit.workspaceId : null
+      }
+      const sessionWorkspaceId = workspaceIdOfSession(groups.current)
+        || (items.length ? workspaceIdOfSession(items[0].id) : null)
+      const currentWorkspaceId = selectedWorkspaceId || sessionWorkspaceId
       // 工作区列表始终渲染（与对话列表上下并列）；即使过滤后为空也保留空态。
       const workspaceListNode = workspaceItems.length
         ? workspaceItems.map((w) => {
@@ -2046,9 +2058,9 @@ window.__ModuleLoader__.load({
           return h('div', {
             key: w.workspaceId,
             'data-enkeep-activity-workspace-row': true,
-            // 选中态挂在行容器上：背景由行容器绘制，和对话行（[data-enkeep-activity-item]）一致，
+            // 当前工作区标记挂在行容器上：背景由行容器绘制，和对话行（[data-enkeep-activity-item]）一致，
             // 若挂在内部按钮上，hover 时按钮会让出 20px 给动作键，背景就短一截。
-            'data-selected': selectedWorkspaceId === w.workspaceId ? true : undefined,
+            'data-enkeep-current': currentWorkspaceId === w.workspaceId ? true : undefined,
           },
             h('button', {
               type: 'button',
@@ -2077,6 +2089,8 @@ window.__ModuleLoader__.load({
         const alreadySelected = id === (selectedId || groups.current)
         selectedIdRef.current = id
         setSelectedId(id)
+        // 打开某个对话后，「当前工作区」交给会话归属推导，手动点选的工作区不再占位。
+        setSelectedWorkspaceId(null)
         setActiveWorkerId(null) // 换助手对话：旧外派高亮失效，等子树重取后按 current 重定
         if (assistant && alreadySelected) {
           setCollapsedWorkersFor((prev) => (prev === id ? null : id))

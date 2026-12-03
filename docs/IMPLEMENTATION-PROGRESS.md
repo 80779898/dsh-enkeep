@@ -107,3 +107,12 @@
 - 触发：用户反馈「点开有一个竖线，派生列表感觉前面空的距离有点多」。原样式是 `margin-left:15px + padding-left:6px + border-left 1px`，子行文字落在 x≈68，比父行文字 x=48 右移 20px，在 244px 的列宽里既显远又多一根线。
 - 改法：删 `border-left`，`margin-left` 15→12px、`padding-left` 6→0，子行 `gap` 8→6、`padding` 8→6px；子行文字落在 x≈54（比父行多 6px），层级改由「12px 小字 + 状态点 + 轻微缩进」表达。
 - 取舍：曾考虑保留竖线（更有从属感）与完全不缩进（更整齐），最终按用户观感选「无线 + 6px」，理由见计划 §12 的方案对比。
+
+## 修订十一：工作区也显示「当前工作区」
+
+- 触发：用户「工作区那边，也要显示当前工作区，具体的显示形式，你参考我们上面对话标识形式」。此前工作区行只有「点选」态（`--dsw-alias-bg-layer-3` 灰底，和 hover 一个颜色），既看不出哪个是当前工作区，也分不清点选与悬停。
+- 形式对齐：直接复用对话行的当前项规则——`[data-enkeep-activity-workspace-row][data-enkeep-current]{background:color-mix(in srgb, var(--dsw-alias-state-business-primary,#4c8bf5) 22%, transparent)}`，与 `[data-enkeep-activity-item][data-enkeep-current]` 同色同透明度，实测两者计算值完全相等。
+- 判定：`workspaceIdOfSession(sid)` 在可见工作区里找 `sessionIds` 含该会话的那条；`sessionWorkspaceId` 先取当前会话 `groups.current`，没有打开会话时退回最近活跃对话 `items[0].id`；`currentWorkspaceId = selectedWorkspaceId || sessionWorkspaceId`，即「手动点选优先，否则跟随当前会话」。
+- 联动：点选工作区即把它设为新建会话落点并高亮；`onSelectRow` 里 `setSelectedWorkspaceId(null)`，打开任意对话后标记立刻交给会话归属推导，不会停留在手动点选的旧值上。
+- 边界：外派会话属于 `da-task-*` 隐藏目录，推导不在可见列表里时就不标记；`data-selected` 属性整体改名为 `data-enkeep-current`，与对话行同名。
+- 验证（无头 Edge，安装副本 == 源码 SHA256 `55CC7DDB…`）：初始只有 1 条标记 = `dsh-enkeep`，背景 `color(srgb .2549 .4627 .9020 / .22)`；点选 `enkeep_trade` → 标记移动、仍只 1 条；再点 `dsh-enkeep` 的对话 → 标记回到 `dsh-enkeep`，工作区行与对话行背景计算值相等；`pageerror` 0。
