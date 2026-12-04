@@ -23,7 +23,7 @@
  */
 
 import Schema from '@deepseek-ai/schemastery'
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createStateStore, STATE_FILE } from './state.js'
@@ -472,6 +472,83 @@ function agentsHome() {
   return process.env.DSH_AGENTS_HOME ?? path.join(os.homedir(), '.agents')
 }
 
+const SKILL_BODY_LIMIT = 512 * 1024
+const SKILL_REQUEST_LIMIT = 64 * 1024
+
+/** JSON response helper shared by the skill routes. */
+function sendJson(res, code, payload) {
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(payload))
+}
+
+/** Error carrying an HTTP status; the skill routes translate it into JSON. */
+function httpError(status, message) {
+  const error = new Error(message)
+  error.status = status
+  return error
+}
+
+/** True when `child` sits strictly inside `parent` (both already resolved). */
+function isInside(parent, child) {
+  const rel = path.relative(parent, child)
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
+}
+
+/** Path comparison key (Windows is case-insensitive). */
+function comparablePath(value) {
+  const normalized = path.normalize(value)
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+/**
+ * Nearest ancestor that looks like a project root, mirroring the official
+ * provider (`dsh-skill-filesystem` walks up looking for `.git`). The project
+ * skill roots hang off THIS directory, not the session cwd.
+ */
+async function projectRootOf(cwd) {
+  let current = path.resolve(cwd)
+  try { if (!(await stat(current)).isDirectory()) return cwd } catch { return cwd }
+  for (;;) {
+    try { await stat(path.join(current, '.git')); return current } catch { /* keep walking */ }
+    const parent = path.dirname(current)
+    if (parent === current) return cwd
+    current = parent
+  }
+}
+
+/**
+ * Same validation for the path routes, but strict: a caller that passes a
+ * relative / missing `cwd` gets 400 instead of silently falling back to the
+ * user-level roots (which would let a project skill be deleted from the wrong
+ * scope). An empty `cwd` still means "user-level only".
+ */
+async function requireSkillCwd(value) {
+  const cwd = typeof value === 'string' ? value : ''
+  if (cwd === '') return ''
+  if (!path.isAbsolute(cwd)) throw httpError(400, 'cwd must be an absolute path')
+  if (!(await isDirectoryEntry(cwd))) throw httpError(400, 'cwd is not an existing directory')
+  return cwd
+}
+
+/** 读取技能路由的 JSON 请求体，带上限与 400 语义。 */
+async function readSkillJsonBody(req, limit = SKILL_REQUEST_LIMIT) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) { reject(httpError(413, 'request body too large')); req.destroy(); return }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
+      if (raw.trim() === '') { resolve({}); return }
+      try { resolve(JSON.parse(raw)) } catch { reject(httpError(400, 'invalid JSON body')) }
+    })
+    req.on('error', (err) => reject(httpError(400, String(err?.message ?? err))))
+  })
+}
+
 /** The YAML frontmatter block of a SKILL.md body, or undefined when absent. */
 function frontmatterBlock(content) {
   const m = typeof content === 'string' ? content.match(/^---\r?\n([\s\S]*?)\r?\n---/) : null
@@ -558,33 +635,52 @@ async function scanSkillsDirInto(map, dir, { skipSystem = false } = {}) {
     if (skipSystem && entry.name === '.system') continue
     const full = path.join(dir, entry.name)
     let content
+    let file
+    let kind
     if (await isDirectoryEntry(full)) {
-      try { content = await readFile(path.join(full, SKILL_ENTRY), 'utf8') }
+      file = path.join(full, SKILL_ENTRY)
+      try { content = await readFile(file, 'utf8') }
       catch { continue } // no SKILL.md → provider ignores (incl. SKILL.md.disabled alone)
+      kind = 'bundle'
     } else if (entry.name.endsWith('.md')) {
+      file = full
       try { content = await readFile(full, 'utf8') } catch { continue }
+      kind = 'flat'
     } else {
       continue
     }
     const skill = parseSkill(content)
-    if (skill !== null) map.set(skill.name, skill)
+    if (skill !== null) map.set(skill.name, { name: skill.name, description: skill.description, file, root: dir, kind })
   }
 }
 
 /**
- * Scan the four roots the official provider uses, low → high priority so that
+ * Same scan as `scanSkills`, but keeping the file location each entry came from
+ * (needed by the body/delete routes). Roots mirror the official provider: the
+ * project pair hangs off the nearest `.git` ancestor of `cwd`.
+ */
+export async function scanSkillsDetailed(cwd) {
+  const map = new Map()
+  const userRoot = path.join(dshHome(), 'skills')
+  const roots = [path.join(agentsHome(), 'skills'), userRoot]
+  if (typeof cwd === 'string' && cwd !== '') {
+    const projectRoot = await projectRootOf(cwd)
+    roots.push(path.join(projectRoot, '.agents', 'skills'), path.join(projectRoot, '.dsh', 'skills'))
+  }
+  for (const dir of roots) {
+    await scanSkillsDirInto(map, dir, { skipSystem: dir === userRoot })
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * Scan the roots the official provider uses, low → high priority so that
  * project-level skills override same-named user-level ones. No writes.
  * @param {string} cwd - active session workspace root (undefined = user level only).
  */
 export async function scanSkills(cwd) {
-  const map = new Map()
-  await scanSkillsDirInto(map, path.join(agentsHome(), 'skills'))          // user agents (lowest)
-  await scanSkillsDirInto(map, path.join(dshHome(), 'skills'), { skipSystem: true }) // user
-  if (typeof cwd === 'string' && cwd !== '') {
-    await scanSkillsDirInto(map, path.join(cwd, '.agents', 'skills'))       // project agents
-    await scanSkillsDirInto(map, path.join(cwd, '.dsh', 'skills'))          // project (highest)
-  }
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+  const all = await scanSkillsDetailed(cwd)
+  return all.map(({ name, description }) => ({ name, description }))
 }
 
 async function handleSkills(req, res, url) {
@@ -603,7 +699,70 @@ async function handleSkills(req, res, url) {
   }
 }
 
-/** Mount the read-only skill route, same capability probe as the word route. */
+/**
+ * Resolve a requested skill path to a scanned entry, or throw an HTTP error.
+ * The requested path is only accepted when it IS one of the skill files the
+ * same scan produced (so arbitrary files can never be read or deleted), and
+ * the resolved target must still sit inside the resolved root (symlink guard).
+ */
+export async function resolveSkillTarget(cwd, rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.trim() === '' || !path.isAbsolute(rawPath)) {
+    throw httpError(400, 'skill path must be an absolute path')
+  }
+  let target
+  try { target = await realpath(rawPath) } catch { throw httpError(404, 'skill not found') }
+  const entries = await scanSkillsDetailed(cwd)
+  const wanted = comparablePath(target)
+  const hit = entries.find((entry) => comparablePath(entry.file) === wanted)
+  if (hit === undefined) throw httpError(403, 'skill is outside the supported skill roots')
+  const rootReal = await realpath(hit.root).catch(() => hit.root)
+  if (!isInside(rootReal, target)) throw httpError(403, 'skill is outside the supported skill roots')
+  const container = hit.kind === 'bundle' ? path.dirname(target) : target
+  if (!isInside(rootReal, container)) throw httpError(403, 'skill is outside the supported skill roots')
+  return { name: hit.name, file: target, root: rootReal, kind: hit.kind, container }
+}
+
+/** Strip the YAML frontmatter block so the viewer renders only the body. */
+function stripFrontmatter(content) {
+  return String(content).replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/, '')
+}
+
+/** `GET /dsh-enkeep-skills/body?cwd=…&path=…` → markdown body of one skill. */
+export async function handleSkillBody(req, res, url) {
+  if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return }
+  if (req.headers[SKILL_HEADER] !== '1') { sendJson(res, 403, { ok: false, error: 'missing client header' }); return }
+  const cwd = await requireSkillCwd(url.searchParams.get('cwd'))
+  const hit = await resolveSkillTarget(cwd, url.searchParams.get('path') ?? '')
+  const text = stripFrontmatter(await readFile(hit.file, 'utf8'))
+  const truncated = text.length > SKILL_BODY_LIMIT
+  sendJson(res, 200, {
+    ok: true,
+    name: hit.name,
+    path: hit.file,
+    truncated,
+    body: truncated ? text.slice(0, SKILL_BODY_LIMIT) : text,
+  })
+}
+
+/** `POST /dsh-enkeep-skills/delete { cwd, path }` → remove one skill from disk. */
+export async function handleSkillDelete(req, res, url) {
+  if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return }
+  if (req.headers[SKILL_HEADER] !== '1') { sendJson(res, 403, { ok: false, error: 'missing client header' }); return }
+  const body = await readSkillJsonBody(req)
+  const cwdSource = typeof body.cwd === 'string' ? body.cwd : url.searchParams.get('cwd')
+  const cwd = await requireSkillCwd(cwdSource)
+  const hit = await resolveSkillTarget(cwd, body.path)
+  try {
+    await rm(hit.container, { recursive: hit.kind === 'bundle', force: false })
+  } catch (err) {
+    if (err && err.code === 'ENOENT') { sendJson(res, 200, { ok: true, deleted: false, path: hit.file }); return }
+    console.warn('[enkeep] skill delete failed:', hit.container, err?.code ?? '', String(err?.message ?? err))
+    throw httpError(500, `cannot delete skill: ${String(err?.code ?? err?.message ?? err)}`)
+  }
+  sendJson(res, 200, { ok: true, deleted: true, path: hit.file })
+}
+
+/** Mount the skill routes, same capability probe as the word route. */
 function installSkillRoutes(ctx) {
   ctx.effect(() => {
     if (ctx.webServer?.register === undefined) {
@@ -612,12 +771,16 @@ function installSkillRoutes(ctx) {
     }
     const handler = async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://dsh')
-      if (url.pathname === '/dsh-enkeep-skills') {
-        await handleSkills(req, res, url)
+      try {
+        if (url.pathname === '/dsh-enkeep-skills') { await handleSkills(req, res, url); return }
+        if (url.pathname === '/dsh-enkeep-skills/body') { await handleSkillBody(req, res, url); return }
+        if (url.pathname === '/dsh-enkeep-skills/delete') { await handleSkillDelete(req, res, url); return }
+      } catch (err) {
+        const status = typeof err?.status === 'number' ? err.status : 500
+        sendJson(res, status, { ok: false, error: String(err?.message ?? err) })
         return
       }
-      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ ok: false, error: 'not found' }))
+      sendJson(res, 404, { ok: false, error: 'not found' })
     }
     return ctx.webServer.register({ kind: 'prefix', path: '/dsh-enkeep-skills', handler })
   }, 'enkeep: skill routes')

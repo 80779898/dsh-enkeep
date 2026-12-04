@@ -182,3 +182,30 @@
 - 验证（无头 Edge，安装副本镜像源码后还原）：默认 `active:"workspace"`、工作区 17 行、无技能面板；点「技能」→ `active:"skills"`、技能面板 `ready`、15 行、动作变「刷新技能列表」、工作区行 0；切「当前项目」→ 1 行；切回工作区 → 17 行、技能面板卸载；收窄 → 段头 `display:none`、技能面板不存在；展开 → 回到工作区；`scrollWidth 268 == clientWidth 268`；`pageerror` 与 console error 均为空；`node --check client.js` 退出码 0。
 - 审核修复（同日）：①恢复 `[data-enkeep-section-head] strong{font-weight:600;}`（页签化时误删，导致「对话」标题从 600 变 700）；②页签不再伪装 ARIA tabs——`role=tablist/tab` + `aria-selected` 改为 `role=group` + `aria-pressed`（没有独立 tabpanel 容器，不做假关联），并删掉与可见文字重复的 `title`；③`ActivityList` 新增 `collapsed` 入参，收窄态固定渲染工作区行，避免停在技能页收起后 rail 上一条状态点都看不到（展开后仍回到原页签）。
 - 复验：`convStrongWeight=600`；页签 `role=null`、容器 `role=group`、`aria-pressed` 随页签正确切换；停在技能页收窄 → 工作区行 17 条、技能面板不渲染，展开 → 回到技能页 15 行；`pageerror`/console error 空；`node --check` 0。
+- 修订十五：技能「当前项目」分类改为按项目根上溯（同日，审核反馈）
+  - 问题：主机 `dsh-skill-filesystem` 用 `findProjectRoot(cwd)` 向上找项目根，而侧栏原先拿「技能路径是否以 `cwd + \.dsh\skills` 开头」比较；当对话 cwd 位于项目根的子目录（如 `C:\dev\enkeep_trade\enkeep_trade`）时，项目技能会被错归到「全局」，「当前项目」显示 0 条。
+  - 修复：新增 `skillProjectRoot(file)` 从技能路径解析出项目根，`classifySkill` 改为「项目根 = cwd 本身或其某个祖先」即算项目；用户级 `~/.dsh`、`~/.agents`、其它项目、无 path 的内置技能仍归全局；`C:\dev\proj2` 不会被 `C:\dev\proj` 前缀误判。
+  - 验证：9 组路径用例全部通过（含嵌套 cwd、`.agents`、前缀陷阱、无 cwd）；真机 `#/session/...`（cwd `C:\dev\dsh-enkeep`）全部 15 = 项目 1 + 全局 14，项目页只有 `/dsh-plugin-dev`，`pageerror` 0；`node --check` 0。
+  - 范围：仅 `client.js` 内一个函数改写 + 一个辅助函数，未改数据源与接口。
+
+## 修订十六：技能行新增「复制路径 / 查看 / 删除」动作
+
+- 触发：用户「参考工作区的模式，可以有查看、删除的按钮，查看就使用 markdown 显示，删除要弹出对话框，确认才能删除，以防误删」；随后追加「还要增加一个可以复制绝对地址的按钮，方便获取文件地址」。
+- Host（`index.js`）：
+  - 新增 `GET /dsh-enkeep-skills/body?cwd=…&path=…` 与 `POST /dsh-enkeep-skills/delete { cwd, path }`，与旧的 `/dsh-enkeep-skills` 共用 `x-dsh-enkeep-skills: 1` 头。
+  - 安全模型：请求路径必须**等于同一次扫描产出的某个技能文件**（`resolveSkillTarget`），再对 `realpath(root)` 复核 `isInside`；任意文件读不到、删不掉。`cwd` 走严格校验（相对路径 / 不存在 → 400，空值 = 仅用户级根）。
+  - 删除语义：bundle（`<name>/SKILL.md`）删整个目录，flat（`<name>.md`）删单文件；`ENOENT` 返回 `{ ok: true, deleted: false }`，其它错误 500 + `console.warn('[enkeep] skill delete failed:', …)`。
+  - 正文：读取后剥掉 YAML frontmatter，超过 512 KB 截断并用 `truncated` 标记。
+  - 复用既有扫描：`scanSkillsDetailed(cwd)` 让 `scanSkills` 与新路由读同一份条目（含 `file` / `root` / `kind`），项目根仍按 `.git` 上溯（与官方 `dsh-skill-filesystem` 一致）。
+  - 三处为可测试性加了 `export`（`resolveSkillTarget` / `handleSkillBody` / `handleSkillDelete`）；新增 `readSkillJsonBody`（与旧的 `readJsonBody` 重名 → 明确区分，旧函数保持原样）。
+- Client（`client.js`）：
+  - 行内动作区复用 `[data-enkeep-activity-row-actions]` / `[data-enkeep-row-action]`（20×20、hover 与 focus-within 才显示）；`skill.path === ''` 的内置技能不渲染动作区（无文件可读/可删）。
+  - 「查看」：`[data-enkeep-modal-wide]` 弹窗，路径 + `MarkdownText` 渲染正文；`MarkdownBoundary`（error boundary）在渲染抛错或 primitives 缺失时退化为 `<pre>` 原文；Esc / 遮罩 / 关闭键均可关，加载与失败各有独立文案。
+  - 「删除」：`[data-enkeep-modal-danger]` 二次确认，弹窗里写出绝对路径、影响范围（项目级 / 用户级）、以及「不可撤销」；确认中按钮变「删除中…」且禁用，失败时弹窗保持打开并在弹窗内报错，成功后关闭并 `refreshSkills()`。
+  - 「复制路径」：`navigator.clipboard.writeText` → 失败降级 `document.execCommand('copy')`；成功/失败都在底部浮出 `[data-enkeep-copy-hint]`（1.6 s 自动消失），不弹窗、不改草稿。
+  - `MarkdownText` 是 memo/forwardRef 包装的对象而非普通函数，探测改成「函数或带 `$$typeof` 的对象」，否则会静默退化成 `<pre>`。
+- 验证：
+  - Host 直连（`%TEMP%\enkeep-skill-routes.mjs`，进程内调真实 handler，19 项）：扫描含 `.dsh` / `.agents` 两根、嵌套 cwd 上溯到 `.git`、bundle/flat 分类、`file` 指向 `SKILL.md`；相对路径 400、不存在 404、根外 403、相对 cwd 400；body 200 且剥 frontmatter、缺头 403；删除成功且不动兄弟技能、删 bundle 整目录、重复删除 404、根外 403。
+  - UI（无头 Edge，body/delete 路由打桩，宿主未重启）：hover 出现三键各 20×20、行高仍 26；复制后剪贴板 `C:\dev\enkeep_trade\.dsh\skills\tdx-http-api\SKILL.md` 且提示「已复制技能路径」；查看弹窗渲染出 `h1` / `strong`（markdown 生效）、关闭与 Esc 均生效；删除弹窗含危险提示与路径，确认后发出 `POST /dsh-enkeep-skills/delete` 并关闭；读取失败显示「读取失败：…」，删除失败弹窗保持打开并显示「删除失败：…」；17 行里 8 行有动作、9 行（内置）无动作；点行本体仍插入 `/tdx-http-api `；收窄态技能面板不渲染；`pageerror` / console error 空。
+  - `node --check client.js` / `index.js` 退出码 0。
+- 未覆盖：宿主实际路由需重启后才会挂载（授权边界内未重启），故 HTTP 层用进程内直连代替；`MarkdownBoundary` 的渲染期崩溃路径未构造真实崩溃用例。

@@ -33,6 +33,105 @@ window.__ModuleLoader__.load({
       ? ReactDOM.createPortal(node, document.body)
       : node
 
+    // Official primitives are a platform static module (react / primitives are
+    // injected by the loader). Reusing the app's own markdown renderer and icon
+    // set keeps the skill viewer visually identical to the rest of DSH and
+    // avoids bundling a second markdown implementation.
+    let primitives = null
+    try { primitives = require('@deepseek-ai/dsh-client-ui-primitives') } catch (error) {
+      console.warn('[enkeep] ui primitives unavailable:', error)
+    }
+    // `MarkdownText` is memo/forwardRef-wrapped, so it is an object, not a
+    // plain function — accept both shapes when probing the export.
+    const isComponent = (value) => typeof value === 'function' ||
+      (value !== null && typeof value === 'object' && value.$$typeof !== undefined)
+    const MarkdownText = primitives && isComponent(primitives.MarkdownText) ? primitives.MarkdownText : null
+    const IconCopyPath = primitives && primitives.IconCopyOutlineRegular ? primitives.IconCopyOutlineRegular : null
+    const IconInspectPath = primitives && primitives.IconInspectOutlineRegular ? primitives.IconInspectOutlineRegular : null
+    const IconTrashPath = primitives && primitives.IconTrashOutlineRegular ? primitives.IconTrashOutlineRegular : null
+
+    // Skill body / delete routes live next to the legacy list route on the Host.
+    const SKILLS_BODY_URL = '/dsh-enkeep-skills/body'
+    const SKILLS_DELETE_URL = '/dsh-enkeep-skills/delete'
+    const SKILLS_HEADERS = { 'x-dsh-enkeep-skills': '1' }
+
+    /** Copy text to the clipboard; falls back to execCommand when the async API is denied. */
+    async function copyTextToClipboard(text) {
+      if (typeof text !== 'string' || text === '') return false
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard
+          && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch (error) { /* permission denied → legacy path */ }
+      try {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.setAttribute('readonly', 'readonly')
+        area.style.position = 'fixed'
+        area.style.top = '-1000px'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        const ok = document.execCommand('copy')
+        document.body.removeChild(area)
+        return ok === true
+      } catch (error) {
+        console.warn('[enkeep] clipboard copy failed:', error)
+        return false
+      }
+    }
+
+    /** A markdown renderer failure must degrade to <pre>, never blank the dialog. */
+    class MarkdownBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { failed: false }
+      }
+
+      static getDerivedStateFromError() { return { failed: true } }
+
+      componentDidCatch(error) { console.warn('[enkeep] markdown render failed:', error) }
+
+      render() {
+        if (this.state.failed || this.props.component === null) return this.props.fallback
+        return this.props.children
+      }
+    }
+
+    /** Markdown body of one skill; throws with a readable message on failure. */
+    async function fetchSkillBody(cwd, skillPath, signal) {
+      const query = new URLSearchParams()
+      if (typeof cwd === 'string' && cwd !== '') query.set('cwd', cwd)
+      query.set('path', skillPath)
+      const response = await fetch(SKILLS_BODY_URL + '?' + query.toString(), {
+        headers: SKILLS_HEADERS,
+        signal,
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data || data.ok !== true) {
+        const message = data && typeof data.error === 'string' ? data.error : 'HTTP ' + response.status
+        throw new Error(message)
+      }
+      return { body: typeof data.body === 'string' ? data.body : '', truncated: data.truncated === true }
+    }
+
+    /** Remove one skill from disk through the Host route. */
+    async function deleteSkillFile(cwd, skillPath) {
+      const response = await fetch(SKILLS_DELETE_URL, {
+        method: 'POST',
+        headers: Object.assign({ 'content-type': 'application/json' }, SKILLS_HEADERS),
+        body: JSON.stringify({ cwd, path: skillPath }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data || data.ok !== true) {
+        const message = data && typeof data.error === 'string' ? data.error : 'HTTP ' + response.status
+        throw new Error(message)
+      }
+      return data
+    }
+
     const NAMESPACE = 'enkeep'
     const PANEL_ID = 'enkeep'
 
@@ -342,6 +441,37 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-state-business-primary, #4c8bf5);',
       'border-color:var(--dsw-alias-state-business-primary, #4c8bf5);color:#fff;}',
       '[data-enkeep-modal-actions] [data-enkeep-modal-primary]:hover{filter:brightness(1.08);}',
+      // 技能行动作键：与对话/工作区行共用 [data-enkeep-row-action] 尺寸，
+      // 显隐规则由行 hover / focus-within 触发。
+      '[data-enkeep-skill-item]:hover [data-enkeep-activity-row-actions],',
+      '[data-enkeep-skill-item]:focus-within [data-enkeep-activity-row-actions]{display:inline-flex;}',
+      '[data-enkeep-icon-text]{font-size:12px;line-height:1;opacity:.7;}',
+      // 查看技能：宽弹窗 + 可滚动正文；markdown 渲染失败时退化为 <pre>。
+      '[data-enkeep-modal][data-enkeep-modal-wide]{width:min(560px,calc(100vw - 32px));}',
+      '[data-enkeep-modal-head]{display:flex;align-items:center;justify-content:space-between;gap:8px;}',
+      '[data-enkeep-modal-head] strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-modal-close]{border:0;background:transparent;color:inherit;cursor:pointer;',
+      'width:22px;height:22px;border-radius:5px;font-size:16px;line-height:1;padding:0;',
+      'display:inline-flex;align-items:center;justify-content:center;opacity:.7;}',
+      '[data-enkeep-modal-close]:hover{background:var(--dsw-alias-bg-layer-3);opacity:1;}',
+      '[data-enkeep-modal-path]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;',
+      'font-size:11px;line-height:1.5;opacity:.65;word-break:break-all;}',
+      '[data-enkeep-modal-note]{font-size:12px;opacity:.75;}',
+      '[data-enkeep-modal-danger-note]{font-size:12px;opacity:1;',
+      'color:var(--dsw-alias-state-error-primary, #d54941);}',
+      '[data-enkeep-modal-actions] [data-enkeep-modal-danger]{',
+      'background:var(--dsw-alias-state-error-primary, #d54941);',
+      'border-color:var(--dsw-alias-state-error-primary, #d54941);color:#fff;}',
+      '[data-enkeep-modal-actions] button:disabled{opacity:.5;cursor:default;}',
+      '[data-enkeep-skill-view-body]{max-height:60vh;overflow:auto;font-size:13px;line-height:1.65;}',
+      '[data-enkeep-skill-view-note]{font-size:12px;opacity:.7;}',
+      '[data-enkeep-skill-view-raw]{margin:0;font-size:12px;white-space:pre-wrap;word-break:break-word;}',
+      // 复制反馈：贴侧栏底部浮出，不打断输入、不弹窗。
+      '[data-enkeep-copy-hint]{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);',
+      'z-index:1001;padding:6px 12px;border-radius:8px;font-size:12px;pointer-events:none;',
+      'background:var(--dsw-alias-bg-layer-4, rgba(32,33,36,.96));color:inherit;',
+      'border:1px solid var(--dsw-alias-border-l3);box-shadow:0 8px 24px rgba(0,0,0,.35);}',
+      '[data-enkeep-copy-hint][data-hint-ok]{color:var(--dsw-alias-state-success-primary, #35b37e);}',
     ].join('\n')
 
     function installActivityStyle() {
@@ -1856,7 +1986,14 @@ window.__ModuleLoader__.load({
      * numbers; fetching and insertion are owned by ActivityList too, which holds
      * the session id and every invalidation source.
      */
-    function SkillsPanel({ hasSession, status, buckets, filter, onFilter, onInsert, onRetry }) {
+    /** Icons for the skill row actions, falling back to glyphs if primitives miss. */
+    function SkillActionIcon({ kind }) {
+      if (kind === 'copy') return IconCopyPath ? h(IconCopyPath, { size: 14 }) : h('span', { 'data-enkeep-icon-text': true }, '⧉')
+      if (kind === 'view') return IconInspectPath ? h(IconInspectPath, { size: 14 }) : h('span', { 'data-enkeep-icon-text': true }, '≡')
+      return IconTrashPath ? h(IconTrashPath, { size: 14 }) : h(HeaderIcon, { kind: 'delete' })
+    }
+
+    function SkillsPanel({ hasSession, status, buckets, filter, onFilter, onInsert, onRetry, onCopy, onView, onDelete }) {
       const shown = filter === 'project' ? buckets.project
         : filter === 'global' ? buckets.global
           : buckets.project.concat(buckets.global)
@@ -1880,13 +2017,46 @@ window.__ModuleLoader__.load({
           const whenToUse = typeof skill.whenToUse === 'string' ? skill.whenToUse : ''
           const title = '/' + skill.name + (description !== '' ? ' — ' + description : '') +
             (whenToUse !== '' ? ' · ' + whenToUse : '')
-          return h('div', { key: skill.name, 'data-enkeep-skill-item': true },
+          // Only skills backed by a file expose row actions: bundled platform
+          // skills have no path, so there is nothing to read, copy or delete.
+          const skillPath = typeof skill.path === 'string' ? skill.path : ''
+          const actions = skillPath === '' ? null : h('div', { 'data-enkeep-activity-row-actions': true },
+            h('button', {
+              type: 'button',
+              'data-enkeep-row-action': true,
+              'data-enkeep-skill-action': 'copy',
+              title: '复制路径',
+              'aria-label': '复制技能 ' + skill.name + ' 的绝对路径',
+              onClick: (e) => { e.stopPropagation(); onCopy(skill) },
+            }, h(SkillActionIcon, { kind: 'copy' })),
+            h('button', {
+              type: 'button',
+              'data-enkeep-row-action': true,
+              'data-enkeep-skill-action': 'view',
+              title: '查看技能内容',
+              'aria-label': '查看技能 ' + skill.name,
+              onClick: (e) => { e.stopPropagation(); onView(skill) },
+            }, h(SkillActionIcon, { kind: 'view' })),
+            h('button', {
+              type: 'button',
+              'data-enkeep-row-action': true,
+              'data-enkeep-skill-action': 'delete',
+              title: '删除技能',
+              'aria-label': '删除技能 ' + skill.name,
+              onClick: (e) => { e.stopPropagation(); onDelete(skill) },
+            }, h(SkillActionIcon, { kind: 'delete' })))
+          return h('div', {
+            key: skill.name,
+            'data-enkeep-skill-item': true,
+            'data-enkeep-skill-file': skillPath === '' ? undefined : true,
+          },
             h('button', {
               type: 'button', 'data-enkeep-skill-main': true, title,
               onClick: () => onInsert(skill.name),
             },
               h('span', { 'data-enkeep-skill-name': true }, '/' + skill.name),
-              description !== '' ? h('span', { 'data-enkeep-skill-desc': true }, description) : null))
+              description !== '' ? h('span', { 'data-enkeep-skill-desc': true }, description) : null),
+            actions)
         }))
       }
       // Without a session there is nothing to load, so report `no-session` even
@@ -2201,6 +2371,73 @@ window.__ModuleLoader__.load({
       // Shared with the composer panel: clears this session's cache, then lets
       // every subscriber (this component included) refetch.
       const refreshSkills = () => refreshSkillsCatalog(skillSessionId)
+      // 技能行动作：查看（markdown）/删除（二次确认）/复制路径（临时提示）。
+      // 三种状态都放在 ActivityList 里，因为弹窗要 portal 到 body。
+      const [skillView, setSkillView] = React.useState(null)
+      const [skillViewState, setSkillViewState] = React.useState({ status: 'idle', body: '', truncated: false, error: '' })
+      const [skillDelete, setSkillDelete] = React.useState(null)
+      const [skillDeleteBusy, setSkillDeleteBusy] = React.useState(false)
+      const [skillDeleteError, setSkillDeleteError] = React.useState('')
+      const [copyHint, setCopyHint] = React.useState(null)
+      React.useEffect(() => {
+        if (!skillView) {
+          setSkillViewState({ status: 'idle', body: '', truncated: false, error: '' })
+          return undefined
+        }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+        let alive = true
+        setSkillViewState({ status: 'loading', body: '', truncated: false, error: '' })
+        fetchSkillBody(skillCwd, skillView.path, ctrl ? ctrl.signal : undefined)
+          .then((result) => {
+            if (!alive) return
+            setSkillViewState({ status: 'ready', body: result.body, truncated: result.truncated, error: '' })
+          })
+          .catch((error) => {
+            if (!alive || (error && error.name === 'AbortError')) return
+            setSkillViewState({ status: 'failed', body: '', truncated: false, error: String(error && error.message || error) })
+          })
+        return () => { alive = false; if (ctrl) ctrl.abort() }
+      }, [skillView, skillCwd])
+      React.useEffect(() => {
+        if (!copyHint) return undefined
+        const timer = setTimeout(() => setCopyHint(null), 1600)
+        return () => clearTimeout(timer)
+      }, [copyHint])
+      React.useEffect(() => {
+        if (!skillView && !skillDelete) return undefined
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          if (skillDelete) { if (!skillDeleteBusy) setSkillDelete(null); return }
+          if (skillView) setSkillView(null)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [skillView, skillDelete, skillDeleteBusy])
+      const onCopySkillPath = (skill) => {
+        const target = skill && typeof skill.path === 'string' ? skill.path : ''
+        copyTextToClipboard(target).then((ok) => setCopyHint({ name: skill ? skill.name : '', ok }))
+      }
+      const closeSkillView = () => setSkillView(null)
+      const openSkillDelete = (skill) => {
+        setSkillDelete(skill)
+        setSkillDeleteError('')
+      }
+      const confirmSkillDelete = () => {
+        if (!skillDelete || skillDeleteBusy) return
+        const skillPath = typeof skillDelete.path === 'string' ? skillDelete.path : ''
+        setSkillDeleteBusy(true)
+        setSkillDeleteError('')
+        deleteSkillFile(skillCwd, skillPath).then(() => {
+          setSkillDeleteBusy(false)
+          // 删除后同一条技能不能再被查看，先关查看弹窗再刷新列表。
+          setSkillView((prev) => (prev && prev.path === skillPath ? null : prev))
+          setSkillDelete(null)
+          refreshSkills()
+        }).catch((error) => {
+          setSkillDeleteBusy(false)
+          setSkillDeleteError(String(error && error.message || error))
+        })
+      }
       // 工作区 / 技能页签：默认工作区（技能是低频段，不占常驻高度）。
       const [bottomTab, setBottomTab] = React.useState('workspace')
       const skillBuckets = React.useMemo(() => buildSkillBuckets(skillState.skills, skillCwd), [skillState.skills, skillCwd])
@@ -2505,9 +2742,65 @@ window.__ModuleLoader__.load({
                 onFilter: setSkillFilter,
                 onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
                 onRetry: refreshSkills,
+                onCopy: onCopySkillPath,
+                onView: (skill) => setSkillView(skill),
+                onDelete: openSkillDelete,
               }))),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
+        portalToBody(skillView ? h('div', { 'data-enkeep-modal-mask': true, onClick: closeSkillView },
+          h('div', { 'data-enkeep-modal': true, 'data-enkeep-modal-wide': true, onClick: (e) => e.stopPropagation() },
+            h('div', { 'data-enkeep-modal-head': true },
+              h('strong', null, '/' + skillView.name),
+              h('button', {
+                type: 'button',
+                'data-enkeep-modal-close': true,
+                title: '关闭',
+                'aria-label': '关闭',
+                onClick: closeSkillView,
+              }, '×')),
+            h('div', { 'data-enkeep-modal-path': true, title: skillView.path }, skillView.path),
+            skillViewState.status === 'loading'
+              ? h('p', { 'data-enkeep-skill-view-note': true }, '正在读取…')
+              : skillViewState.status === 'failed'
+                ? h('p', { 'data-enkeep-modal-error': true }, '读取失败：' + skillViewState.error)
+                : h('div', { 'data-enkeep-skill-view-body': true },
+                  h(MarkdownBoundary, {
+                    component: MarkdownText,
+                    fallback: h('pre', { 'data-enkeep-skill-view-raw': true }, skillViewState.body),
+                  }, MarkdownText ? h(MarkdownText, { text: skillViewState.body }) : null),
+                  skillViewState.truncated
+                    ? h('p', { 'data-enkeep-skill-view-note': true }, '内容过长，仅显示前 512 KB。')
+                    : null),
+            h('div', { 'data-enkeep-modal-actions': true },
+              h('button', { type: 'button', onClick: closeSkillView }, '关闭')))) : null),
+        portalToBody(skillDelete ? h('div', {
+          'data-enkeep-modal-mask': true,
+          onClick: skillDeleteBusy ? undefined : () => setSkillDelete(null),
+        },
+          h('div', { 'data-enkeep-modal': true, onClick: (e) => e.stopPropagation() },
+            h('strong', null, '删除技能'),
+            h('p', null, '确定删除技能「' + skillDelete.name + '」？'),
+            h('code', { 'data-enkeep-modal-path': true }, skillDelete.path),
+            h('p', { 'data-enkeep-modal-note': true },
+              classifySkill(skillDelete, skillCwd) === 'project'
+                ? '该技能属于当前项目，删除后只影响本项目。'
+                : '该技能位于用户级目录，删除后所有项目都不再显示它。'),
+            h('p', { 'data-enkeep-modal-danger-note': true }, '此操作会删除磁盘文件，且无法撤销。'),
+            skillDeleteError ? h('p', { 'data-enkeep-modal-error': true }, '删除失败：' + skillDeleteError) : null,
+            h('div', { 'data-enkeep-modal-actions': true },
+              h('button', { type: 'button', disabled: skillDeleteBusy, onClick: () => setSkillDelete(null) }, '取消'),
+              h('button', {
+                type: 'button',
+                'data-enkeep-modal-primary': true,
+                'data-enkeep-modal-danger': true,
+                disabled: skillDeleteBusy,
+                onClick: confirmSkillDelete,
+              }, skillDeleteBusy ? '删除中…' : '删除技能')))) : null),
+        copyHint ? portalToBody(h('div', {
+          'data-enkeep-copy-hint': true,
+          'data-hint-ok': copyHint.ok ? true : undefined,
+        }, copyHint.ok ? '已复制技能路径' : '复制失败')) : null,
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
           h('div', { 'data-enkeep-modal': true, onClick: (e) => e.stopPropagation() },
             h('strong', null, '归档会话'),
@@ -3006,9 +3299,26 @@ window.__ModuleLoader__.load({
       .toLowerCase()
 
     /**
-     * Project skills are the ones whose SKILL.md lives inside the current
-     * workspace (`<cwd>/.dsh/skills` or `<cwd>/.agents/skills`). Everything else
-     * — user-global roots, other projects, bundled skills without a path — is
+     * Project root a skill file belongs to, taken from its own path
+     * (`<root>/.dsh/skills/…` or `<root>/.agents/skills/…`). Empty for user-global
+     * and bundled skills, which carry no project marker.
+     */
+    function skillProjectRoot(file) {
+      const target = normalizeSkillPath(file)
+      const markers = ['/.dsh/skills/', '/.agents/skills/']
+      for (let i = 0; i < markers.length; i += 1) {
+        const at = target.indexOf(markers[i])
+        if (at > 0) return target.slice(0, at)
+      }
+      return ''
+    }
+
+    /**
+     * Project skills are the ones whose skill root is the session cwd itself or
+     * one of its ancestors: the host resolves a session's project root by walking
+     * UP from the cwd (`findProjectRoot`), so a conversation opened from a
+     * subdirectory still belongs to the project above it. Everything else —
+     * user-global roots, other projects, bundled skills without a path — is
      * global. Case-insensitive, separator-agnostic.
      */
     function classifySkill(skill, cwd) {
@@ -3016,10 +3326,9 @@ window.__ModuleLoader__.load({
       if (file === '') return 'global'
       const base = normalizeSkillPath(cwd)
       if (base === '') return 'global'
-      const target = normalizeSkillPath(file)
-      return target.startsWith(base + '/.dsh/skills') || target.startsWith(base + '/.agents/skills')
-        ? 'project'
-        : 'global'
+      const root = skillProjectRoot(file)
+      if (root === '') return 'global'
+      return base === root || base.indexOf(root + '/') === 0 ? 'project' : 'global'
     }
 
     // Subscribe helper: prefer React's native external-store hook when available;
