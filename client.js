@@ -4001,12 +4001,12 @@ window.__ModuleLoader__.load({
     // #151517 canvas, which reads harsher than VS Code's Dark Modern. We do not
     // touch backgrounds: only the text colour of our own surfaces is remapped,
     // through the `--enkeep-fg` variable.
-    // `soft` is the arithmetic midpoint of the official #f9fafb and #dcdcdc
-    // ((249+220)/2 ≈ 235 per channel → #ebebeb), i.e. "official brightness, one
-    // step softer"; `dim` is #dcdcdc. `default` maps to the empty string, which
-    // means "remove the variable" so the CSS falls back to the official
+    // `soft` is the arithmetic midpoint of #ebebeb (235,235,235) and #dcdcdc
+    // (220,220,220): (235+220)/2 = 227.5 → 228 per channel → #e4e4e4; `dim` is
+    // #dcdcdc. `default` maps to the empty string, which means "remove the
+    // variable" so the CSS falls back to the official
     // `--dsw-alias-label-primary` token.
-    const DARK_TEXT_TONE = { default: '', soft: '#ebebeb', dim: '#dcdcdc' }
+    const DARK_TEXT_TONE = { default: '', soft: '#e4e4e4', dim: '#dcdcdc' }
     const DARK_TEXT_TONE_FIELD = 'darkTextTone'
     function readDarkTextTone(form) {
       const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
