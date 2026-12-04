@@ -241,6 +241,16 @@ window.__ModuleLoader__.load({
       '[data-enkeep-switch]:hover{background:var(--dsw-alias-interactive-bg-hover);}',
       '[data-enkeep-switch-mark]{display:inline-flex;flex:none;}',
       '[data-enkeep-switch-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      // 深色主题只压「白」这一项：DSH 深色正文接近纯白（#f9fafb），大面积压在
+      // #151517 上比同屏 VS Code（#cccccc 字）刺眼。这里只换文字色，
+      // 背景、hover、选中、边框、代码块全部沿用 dsw 令牌。
+      // 三档由 darkTextTone 决定：变量由 Host 配置写入 :root（default 档移除
+      // 变量，落回令牌）。查看器里的 markdown 容器自己声明了
+      // `color:var(--dsw-alias-label-primary)`，优先级高于外层容器，必须单独命中
+      // `[class*="_markdown_"]`，否则标题/正文仍是近白。
+      'body[data-ds-dark-theme] [data-enkeep-sidebar]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
+      'body[data-ds-dark-theme] [data-enkeep-viewer]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="_markdown_"]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
       'flex:1 1 auto;min-height:0;}',
       // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
@@ -481,8 +491,7 @@ window.__ModuleLoader__.load({
       // 这样与聊天区的阅读观感一致，也自动跟随主题与宽度。宽度只比聊天列略宽，
       // 避免整块区域里出现一条窄柱。
       '[data-enkeep-viewer-inner]{max-width:900px;margin:0 auto;min-width:0;',
-      'overflow-wrap:anywhere;font:var(--dsw-font-markdown-base);',
-      'color:var(--dsw-alias-label-primary);}',
+      'overflow-wrap:anywhere;font:var(--dsw-font-markdown-base);}',
       '[data-enkeep-viewer-inner] strong{font-weight:600;}',
       '[data-enkeep-viewer-inner] h1{font:var(--dsw-font-markdown-h1);margin:32px 0 16px;}',
       '[data-enkeep-viewer-inner] h2{font:var(--dsw-font-markdown-h2);margin:32px 0 16px;}',
@@ -3986,6 +3995,46 @@ window.__ModuleLoader__.load({
       return value.sidebarMode === 'official' ? 'official' : 'enkeep'
     }
 
+    // Dark-theme text tone. DSH's dark tokens paint body text #f9fafb on a
+    // #151517 canvas, which reads harsher than VS Code's Dark Modern
+    // (#cccccc on #1f1f1f). We do not touch backgrounds: only the text colour
+    // of our own surfaces is remapped, through the `--enkeep-fg` variable.
+    // `default` maps to the empty string, which means "remove the variable" so
+    // the CSS falls back to the official `--dsw-alias-label-primary` token.
+    const DARK_TEXT_TONE = { default: '', soft: '#cccccc', dim: '#b9b9b9' }
+    const DARK_TEXT_TONE_FIELD = 'darkTextTone'
+    function readDarkTextTone(form) {
+      const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
+      const tone = value[DARK_TEXT_TONE_FIELD]
+      return tone === 'default' || tone === 'dim' || tone === 'soft' ? tone : 'soft'
+    }
+
+    // Writes the tone variable, keeps it in sync with the config form and
+    // removes it again on dispose (so a disabled plugin leaves the official
+    // token in charge). Takes an explicit root so it can be exercised without
+    // a real document.
+    function bindDarkTextTone(root, form) {
+      const applyTone = () => {
+        const color = DARK_TEXT_TONE[readDarkTextTone(form)]
+        try {
+          if (color) root.style.setProperty('--enkeep-fg', color)
+          else root.style.removeProperty('--enkeep-fg')
+        } catch (error) {
+          console.warn('[enkeep] dark text tone apply failed:', error)
+        }
+      }
+      applyTone()
+      const off = form && typeof form.subscribe === 'function' ? form.subscribe(applyTone) : null
+      return () => {
+        if (typeof off === 'function') off()
+        try {
+          root.style.removeProperty('--enkeep-fg')
+        } catch (error) {
+          /* the root style object is always writable; ignore exotic hosts */
+        }
+      }
+    }
+
     // The one button that is not a conversation list: it lives in the official
     // footer action row, next to the native settings button, and flips the mode
     // both ways (ds-bot's `BotReturn` seat, kept mounted in both modes).
@@ -4141,6 +4190,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
       const value = form.getSnapshot().value || {}
       const sidebarMode = readSidebarMode(form)
+      const darkTone = readDarkTextTone(form)
       const showWords = value.showCommonWords !== false
       const showSendMode = value.showSendModeButtons !== false
       const wide = value.chatWidth === 'wide'
@@ -4197,7 +4247,7 @@ window.__ModuleLoader__.load({
       })
       const numStyle = { width: 72, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l3)', background: 'transparent', color: 'inherit' }
       const choice = (active, label, onClick) => h('button', {
-        type: 'button', disabled: busy.current, onClick,
+        type: 'button', disabled: busy.current, onClick, 'aria-pressed': active === true,
         style: { padding: '6px 14px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-l3)', background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent', color: 'inherit', cursor: 'pointer' },
       }, label)
 
@@ -4222,6 +4272,15 @@ window.__ModuleLoader__.load({
               choice(sidebarMode === 'official', '官方侧栏', () => set('sidebarMode', 'official'))),
             h('p', { style: { fontSize: 12, opacity: 0.6, margin: '6px 0 0' } },
               'Enkeep 模式下不显示官方面板行（含定时任务总览入口）；需要时切官方侧栏即可恢复。')),
+          h('div', { style: { fontWeight: 600 } }, '深色文字亮度'),
+          h('div', null,
+            h('div', { style: { marginBottom: 6 } }, '侧栏与技能查看器的正文颜色'),
+            h('div', { style: { display: 'flex', gap: 8 } },
+              choice(darkTone === 'default', '跟随 DSH', () => set(DARK_TEXT_TONE_FIELD, 'default')),
+              choice(darkTone === 'soft', '柔和', () => set(DARK_TEXT_TONE_FIELD, 'soft')),
+              choice(darkTone === 'dim', '更柔和', () => set(DARK_TEXT_TONE_FIELD, 'dim'))),
+            h('p', { style: { fontSize: 12, opacity: 0.6, margin: '6px 0 0' } },
+              '仅深色主题生效：DSH 默认正文接近纯白，与 VS Code Dark Modern 相比偏刺眼。浅色主题不受影响。')),
           h('div', { style: { fontWeight: 600 } }, '会话时间窗'),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '时间窗（小时）'),
@@ -4284,6 +4343,18 @@ window.__ModuleLoader__.load({
       apply(ctx) {
 
         const form = ctx.configForms.get(NAMESPACE)
+
+        // (0a) Dark text tone → one root variable. The viewer is a portal on
+        // <body> while the sidebar lives inside the shell, so a variable on
+        // :root reaches both without threading a prop through two component
+        // trees. `default` removes the property entirely, which lets the CSS
+        // fall back to the official `--dsw-alias-label-primary` token.
+        // `bindDarkTextTone` owns the write/subscribe/cleanup so the same code
+        // path can be unit-tested against a fake root and fake form.
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return () => {}
+          return bindDarkTextTone(document.documentElement, form)
+        }, 'enkeep: dark-text-tone')
 
         // (0) Skill catalog source + event-driven invalidation. Both `remote`
         // and `remote.skills` are declared in `inject` above (the official

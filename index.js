@@ -38,6 +38,11 @@ export const Config = Schema.object({
   // 左栏模式：enkeep=我们的左侧栏覆盖官方侧栏；official=恢复官方侧栏。
   // volatile + configForms 写入即时生效，宿主保留 raw config 供重启恢复。
   sidebarMode: Schema.union(['enkeep', 'official']).default('enkeep').volatile(),
+  // 深色主题下的正文文字亮度：default=跟随 DSH（近白 #f9fafb）、
+  // soft=柔和（#cccccc，对齐 VS Code Dark Modern）、dim=更柔和（#b9b9b9）。
+  // 只影响本插件自己的表面（侧栏 + 技能查看器），浅色主题不受影响。
+  // volatile：设置页改后即时生效，Client 用 --enkeep-fg 变量消费。
+  darkTextTone: Schema.union(['default', 'soft', 'dim']).default('soft').volatile(),
   // 活动左栏：会话“更新于 N 小时内”的时间窗口（小时）。
   // 必须是 volatile，否则 Client configForms 的写入会被 Host 拒绝。
   activityWindowHours: Schema.number().step(1).min(1).max(720).default(24).volatile(),

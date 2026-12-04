@@ -4,6 +4,7 @@
       config:
         chatWidth: wide
         sidebarMode: enkeep
+        darkTextTone: soft
         activityWindowHours: 24
         showCommonWords: true
         quickPromptCount: 6

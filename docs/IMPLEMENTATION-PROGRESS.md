@@ -252,3 +252,38 @@
   - 代码块工具栏出现「复制代码」按钮文案；`Esc` 关闭后节点数 0；侧栏收窄 `before 280,744 → after 56,968`（边界跟随中栏）；
   - `pageerror` / `console error` / `[enkeep]` 警告全部为空；`node --check client.js` = 0。
 - 说明：本轮验证时安装目录镜像源码（SHA `11EA4F2A…`），保持镜像状态便于现场刷新核对；正式安装仍需 `npm pack` + `dsh plugin --profile web remove/add`。
+
+## 修订十九：深色主题正文「压白」可调（darkTextTone）
+
+现象：用户使用 DSH 深色主题时，本插件表面比同屏的 VS Code 刺眼。
+
+澄清后的范围：用户明确「只要改一下着颜色，那个白色即可」——**只改正文文字色**，背景、hover、边框、链接、代码块一律沿用 dsw 令牌。第一版曾整块套用 VS Code 色板（局面、底、边框都换），已按用户要求整体撤回，只留文字色这一项。
+
+根因（实测，不是推断）：官方只有一条规则给 markdown 定色——`._markdown_1ypvv_5{…;color:var(--dsw-alias-label-primary)}`（`dsh-web-frontend/dist/assets/index-BxpfOGf3.css` 偏移 29595，优先级 `(0,1,0)`）。查看器 DOM 是 `[data-enkeep-viewer-inner] > div > div > div._markdown_*`，而官方的这条规则压在中间层，因此只给外层容器设色无效，标题、段落、列表仍是近白 `#f9fafb`。修法是单独命中 `[class*="_markdown_"]`（用属性片段而非带哈希的类名，避免 DSH 升级失效）。
+
+实现：
+
+| 位置 | 改动 |
+| --- | --- |
+| `index.js` | 新增 `darkTextTone: Schema.union(['default','soft','dim']).default('soft').volatile()` |
+| `cordis.patch.yml` | 新增 `darkTextTone: soft` |
+| `client.js` | `DARK_TEXT_TONE = { default: '', soft: '#cccccc', dim: '#b9b9b9' }`、`readDarkTextTone(form)`（非法/缺失回落 `soft`）、`bindDarkTextTone(root, form)`（写变量 → `form.subscribe` → 释放时移除变量并退订） |
+| `client.js` | apply 内 effect `'enkeep: dark-text-tone'`：把变量写到 `documentElement`（侧栏在 shell 内、查看器是 portal，只有 `:root` 能同时覆盖两者） |
+| `client.js` | 三条深色规则都写 `color:var(--enkeep-fg,var(--dsw-alias-label-primary))`：侧栏根、查看器根、查看器内 `[class*="_markdown_"]`；**删除** `[data-enkeep-viewer-inner]` 里那句显式 `color`，让它继承 |
+| `client.js` | 设置页「活动左栏」新增「深色文字亮度」三档（跟随 DSH / 柔和 / 更柔和），`choice()` 补 `aria-pressed` |
+
+三档取值（深色实测，无头 Edge + 真实令牌）：
+
+| 档位 | 变量 | 侧栏行 / 页签 | 查看器 markdown（h1/p/行内码） |
+| --- | --- | --- | --- |
+| 跟随 DSH | 移除（回落令牌） | `rgb(249,250,251)` | `rgb(249,250,251)` |
+| 柔和（默认） | `#cccccc` | `rgb(204,204,204)` | `rgb(204,204,204)` |
+| 更柔和 | `#b9b9b9` | `rgb(185,185,185)` | `rgb(185,185,185)` |
+
+回归：链接始终 `rgb(122,170,255)`、代码块底未被改动（三条规则只写 `color`，静态核对 `background/opacity` 命中 0）；浅色主题下即使变量存在，文字仍 `rgb(15,17,21)`（规则只挂在 `body[data-ds-dark-theme]` 下）；侧栏收窄 `280→55`、官方模式 `ours=0 / panelNav=1`、切回 Enkeep 均正常；`pageerror`/`console error` 0。
+
+单测（`bindDarkTextTone` + `readDarkTextTone`，假 root / 假 form，12 项全过）：初始写入、随 form 切三档、`default` 移除变量、释放后移除变量且退订、释放后不再写入、旧配置缺字段回落 `soft`、form 为 null 不崩、style 抛错被 `console.warn` 吞掉。
+
+限制：本轮验证时宿主进程仍运行改动前的 `index.js`（未重启），因此**新增配置字段在运行中的宿主里还不在 schema 内**，端到端切档要等宿主重启（或 `dsh plugin` 重装后下次启动）才生效；上述 CSS 契约、设置页与 effect 逻辑均已分别验证。安装目录在验证后已还原为线上版。
+
+范围：`index.js`、`cordis.patch.yml`、`client.js`、`docs/DETAIL.md`、`docs/IMPLEMENTATION-PROGRESS.md`、`docs/DARK-TEXT-TONE-PLAN.md`；未动结构、未动行为、未动其它插件。
