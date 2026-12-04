@@ -242,17 +242,39 @@ window.__ModuleLoader__.load({
       '[data-enkeep-switch-mark]{display:inline-flex;flex:none;}',
       '[data-enkeep-switch-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       // 深色主题只压「白」这一项：DSH 深色正文接近纯白（#f9fafb），大面积压在
-      // #151517 上比同屏 VS Code（#cccccc 字）刺眼。这里只换文字色，
-      // 背景、hover、选中、边框、代码块全部沿用 dsw 令牌。
-      // 三档由 darkTextTone 决定：变量由 Host 配置写入 :root（default 档移除
-      // 变量，落回令牌）。官方 markdown 容器自己声明了
-      // `color:var(--dsw-alias-label-primary)`，优先级高于外层容器，必须单独命中
-      // `[class*="_markdown_"]`，否则标题/正文仍是近白。聊天记录、查看器、
-      // 工具卡片里的正文都走同一个容器，因此一条规则即可覆盖「对话区」，
-      // 不需要按每个业务容器逐个列举（也会随官方改版失配）。
-      'body[data-ds-dark-theme] [data-enkeep-sidebar]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
-      'body[data-ds-dark-theme] [data-enkeep-viewer]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
-      'body[data-ds-dark-theme] [class*="_markdown_"]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
+      // #151517 上比同屏 VS Code 刺眼。三档由 darkTextTone 决定（Host 把
+      // --enkeep-fg 写到 :root；default 档移除变量，落回字面量 #f9fafb）。
+      // 规则全部写在我们自己的样式表里，回落值用字面量而不是 DSH 令牌，这样
+      // DSH 升级改令牌名也不会把我们的界面拖回近白。
+      // 覆盖范围：
+      //   1) 自有根：侧栏 / 查看器 / 弹窗 / 复制提示 / 上次提问条；
+      //   2) 落在官方座位里、不在任何自有根下的两块：品牌名、底部切换键；
+      //   3) 查看器里自带文字色的代码块容器（`md-code-block` 及其横幅/正文）；
+      //   4) 官方 markdown 容器——它自己声明了 color，优先级高于外层容器，
+      //      只能按稳定的 CSS 模块前缀 `_markdown_` 命中，否则聊天正文仍是近白。
+      'body[data-ds-dark-theme] [data-enkeep-sidebar],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer],',
+      'body[data-ds-dark-theme] [data-enkeep-modal],',
+      'body[data-ds-dark-theme] [data-enkeep-copy-hint],',
+      'body[data-ds-dark-theme] [data-enkeep-lastprompt],',
+      'body[data-ds-dark-theme] [data-enkeep-brand],',
+      'body[data-ds-dark-theme] [data-enkeep-switch]{color:var(--enkeep-fg, #f9fafb);}',
+      'body[data-ds-dark-theme] [data-enkeep-sidebar] [data-enkeep-new],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="md-code-block"],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="_bannerWrap_"],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="md-code-block"] [class*="_content_"],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] pre,',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] code,',
+      'body[data-ds-dark-theme] [data-enkeep-modal] strong,',
+      'body[data-ds-dark-theme] [data-enkeep-modal] p,',
+      'body[data-ds-dark-theme] [data-enkeep-modal] code{color:var(--enkeep-fg, #f9fafb);}',
+      'body[data-ds-dark-theme] [class*="_markdown_"]{color:var(--enkeep-fg, #f9fafb);}',
+      // Shiki code blocks carry an inline `color:var(--shiki-foreground)`; when
+      // that variable is undefined the declaration is invalid and the block
+      // falls back to inheriting the official near-white. Defining it on our
+      // viewer root makes the plain code text follow the tone too (syntax
+      // tokens keep their own colours).
+      'body[data-ds-dark-theme] [data-enkeep-viewer]{--shiki-foreground:var(--enkeep-fg, #f9fafb);}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
       'flex:1 1 auto;min-height:0;}',
       // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
@@ -3962,9 +3984,10 @@ window.__ModuleLoader__.load({
     }
 
     // `sidebar.brand.name` renders inside the official brand container, which
-    // already carries the metrics; only weight/size are ours.
+    // already carries the metrics; only weight/size are ours. The data attribute
+    // lets the dark-tone rule reach it: it lives outside every own root.
     function EnkeepBrandName() {
-      return h('span', { style: { fontWeight: 600, fontSize: 14 } }, 'Enkeep')
+      return h('span', { 'data-enkeep-brand': true, style: { fontWeight: 600, fontSize: 14 } }, 'Enkeep')
     }
 
     function EnkeepWorkspaces({ wide, actions, form, useSessions, useSessionStatus, useWorkspaces }) {

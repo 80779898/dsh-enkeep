@@ -303,3 +303,24 @@
 - 最终梯子：跟随 DSH `#f9fafb` / 柔和 `#e4e4e4`（默认）/ 更柔和 `#dcdcdc`。
 - 改动：`C:\dev\dsh-enkeep\client.js` 的 `DARK_TEXT_TONE` = `{ default: '', soft: '#e4e4e4', dim: '#dcdcdc' }`；档位名、默认值与配置键不变。
 - 实测（无头 Edge，深色）：柔和 `rgb(228,228,228)`、更柔和 `rgb(220,220,220)`、跟随 DSH `rgb(249,250,251)`；侧栏与聊天区同步；`pageerror` 0。
+## 修订二十二：深色文字色全部收归本插件样式表
+
+- 反馈：`#f9fafb` 在别的地方还在出现；且要求写在我们自己的样式里，避免 DSH 升级影响。
+- 排查：深色下仍为官方近白 `rgb(249,250,251)` 的位置共四类 —— ①侧栏「助手对话 / 标准对话」按钮（继承官方 `--dsw-alias-label-primary`）；②查看器里的 shiki 代码块（`pre` 带内联 `color:var(--shiki-foreground)`，该变量未定义导致声明失效、回落到继承官方近白）；③代码块外层容器 `md-code-block` / `_bannerWrap_` / `_content_`；④删除确认弹窗的 `strong` / `p` / `仅路径 code`。
+- 改法（全部写在 `C:\dev\dsh-enkeep\client.js` 的 `ACTIVITY_CSS` 内）：
+  - 深色规则改为覆盖我们全部自有根：`[data-enkeep-sidebar]`、`[data-enkeep-viewer]`、`[data-enkeep-modal]`、`[data-enkeep-copy-hint]`、`[data-enkeep-last-prompt]`。
+  - 子元素补漏：`[data-enkeep-new]`、`[class*="md-code-block"]`、`[class*="_bannerWrap_"]`、`[class*="_content_"]`、`pre`、`code`、`[data-enkeep-modal] strong/p/code`。
+  - 定义 `--shiki-foreground: var(--enkeep-fg, #f9fafb)`（只在查看器根、只在深色），让内联声明能解析。
+  - 所有深色规则的回落值由官方令牌 `var(--dsw-alias-label-primary)` 换成字面量 `#f9fafb`（= 当前官方深色正文色），因此 **不再依赖 DSH 令牌名**；官方 markdown 容器仍用 `[class*="_markdown_"]` 这一 CSS 模块前缀匹配（跨版本稳定）。
+- 实测（无头 Edge）：深色 柔和 → 侧栏 / 聊天正文 / 查看器 markdown / 代码块 / 删除弹窗全部 `rgb(228,228,228)`；更柔和 → 全部 `rgb(220,220,220)`；切回「跟随 DSH」（移除变量）→ 全部 `rgb(249,250,251)`；浅色不受影响（全部 `rgb(15,17,21)`）；逐元素扫描我们四个面，命中官方近白的元素数 = 0；`pageerror` 0。
+- 结论：「跟随 DSH」现在等价于字面量 `#f9fafb`，若将来 DSH 改了深色正文色，只需改一个常量，不依赖其令牌体系。
+## 修订二十三：深色文字覆盖面的审后修补
+
+自查「修订二十二」后发现两处遗漏与两处冗余，已修：
+
+1. **死选择器（Important）**：`[data-enkeep-last-prompt]` 与实际属性 `data-enkeep-lastprompt` 不一致，规则永远不命中。已改为 `data-enkeep-lastprompt`。
+2. **漏两处自有内容（Important）**：品牌名 `Enkeep` 与底部模式切换键都渲染在官方座位里（`sidebar.brand.name` / `sidebar.footer.action`），不在任何自有根下，深色下仍是 `#f9fafb`。已给品牌名加 `data-enkeep-brand`，并把两者并入深色规则。
+3. **选择器过宽（Minor）**：`[data-enkeep-viewer] [class*="_content_"]` 收窄为 `[data-enkeep-viewer] [class*="md-code-block"] [class*="_content_"]`。
+4. **注释重复（Minor）**：中英文两段注释描述同一组规则、且"最后一个选择器"的说法已不成立，合并为一段中文注释并列出四类覆盖范围。
+
+复核数据（无头 Edge）：深色柔和 → 侧栏行 / 品牌名 / 切换键 / 聊天正文 / 查看器 markdown / 代码块 / 删除弹窗全部 `rgb(228,228,228)`；更柔和 → 全部 `rgb(220,220,220)`；跟随 DSH → 全部 `rgb(249,250,251)`；浅色不受影响；扫描自有根与官方座位内的自有元素，命中官方近白 = 0；`pageerror` 0；`node --check` 0。
