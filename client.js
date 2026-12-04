@@ -3998,12 +3998,15 @@ window.__ModuleLoader__.load({
     }
 
     // Dark-theme text tone. DSH's dark tokens paint body text #f9fafb on a
-    // #151517 canvas, which reads harsher than VS Code's Dark Modern
-    // (#cccccc on #1f1f1f). We do not touch backgrounds: only the text colour
-    // of our own surfaces is remapped, through the `--enkeep-fg` variable.
-    // `default` maps to the empty string, which means "remove the variable" so
-    // the CSS falls back to the official `--dsw-alias-label-primary` token.
-    const DARK_TEXT_TONE = { default: '', soft: '#cccccc', dim: '#b9b9b9' }
+    // #151517 canvas, which reads harsher than VS Code's Dark Modern. We do not
+    // touch backgrounds: only the text colour of our own surfaces is remapped,
+    // through the `--enkeep-fg` variable.
+    // `soft` is the arithmetic midpoint of the official #f9fafb and #dcdcdc
+    // ((249+220)/2 ≈ 235 per channel → #ebebeb), i.e. "official brightness, one
+    // step softer"; `dim` is #dcdcdc. `default` maps to the empty string, which
+    // means "remove the variable" so the CSS falls back to the official
+    // `--dsw-alias-label-primary` token.
+    const DARK_TEXT_TONE = { default: '', soft: '#ebebeb', dim: '#dcdcdc' }
     const DARK_TEXT_TONE_FIELD = 'darkTextTone'
     function readDarkTextTone(form) {
       const value = (form && typeof form.getSnapshot === 'function' ? form.getSnapshot().value : null) || {}
