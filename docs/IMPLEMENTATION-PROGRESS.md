@@ -324,3 +324,23 @@
 4. **注释重复（Minor）**：中英文两段注释描述同一组规则、且"最后一个选择器"的说法已不成立，合并为一段中文注释并列出四类覆盖范围。
 
 复核数据（无头 Edge）：深色柔和 → 侧栏行 / 品牌名 / 切换键 / 聊天正文 / 查看器 markdown / 代码块 / 删除弹窗全部 `rgb(228,228,228)`；更柔和 → 全部 `rgb(220,220,220)`；跟随 DSH → 全部 `rgb(249,250,251)`；浅色不受影响；扫描自有根与官方座位内的自有元素，命中官方近白 = 0；`pageerror` 0；`node --check` 0。
+
+## 修订二十四：深色文字覆盖设置页与词面板，查看器正文回到满宽
+
+- 触发：用户要求把设置页分区一起压暗（此前只有侧栏/查看器/弹窗），并指出技能查看器正文又变回居中窄柱。
+- 根因一：设置页与词面板的样式大量写 `color:var(--dsw-alias-label-primary)`，深色下解析为官方近白 `#f9fafb`；`--enkeep-fg` 当时无条件写入 `:root`，不能直接拿来替换（浅色会被套成深色文字）。
+- 根因二：`[data-enkeep-viewer-inner]` 又变回 `max-width:900px;margin:0 auto`（早先的满宽修正被后续改动覆盖），宽屏下正文停在中间一条窄柱。
+- 改法：
+  - `bindDarkTextTone` 改为**只在深色时**写入 `--enkeep-fg`，并用 `MutationObserver` 观察 `body[data-ds-dark-theme]`，运行时切主题时变量随之出现/移除；浅色下变量不存在，所有 `var(--enkeep-fg, <官方令牌>)` 自动回落。
+  - 全量把 18 处 `var(--dsw-alias-label-primary)` 改为 `var(--enkeep-fg, var(--dsw-alias-label-primary))`，覆盖 `.ekeep-set-*`、`.ekeep-p-*`、`.ekeep-w-*`、`[data-enkeep-new]`、上次提问条。
+  - 给 `.ekeep-set-root`、`.ekeep-set-body`、`.ekeep-w-root` 补继承色，避免没有显式颜色的文本仍吃官方近白。
+  - `[data-enkeep-viewer-inner]` 改 `width:100%;max-width:none;margin:0;box-sizing:border-box`。
+- 验证（无头 Edge，1440×900，深色柔和）：
+  - 设置页：页签 `rgb(228,228,228)`、`.ekeep-p-kw` 同色、`.ekeep-*` 内近白元素 0 个（修完后）。
+  - 查看器：root / `_markdown_` / `md-code-block` / `_content_` / `_bannerWrap_` / `pre` / `code` 全部 `rgb(228,228,228)`，近白 0。
+  - 复制提示与删除确认弹窗：`rgb(228,228,228)`，近白 0。
+  - 浅色：变量为空，设置页页签 `rgb(15,17,21)`、侧栏行同色。
+  - 宽度：查看器 1160、body 1159、inner 1029（仅阅读内边距），横向溢出 0。
+  - `pageerror` 0、`node --check` 0。
+- 副作用修正：自动化点击曾误触底部切换键把 profile 的 `sidebarMode` 写成 `official`，已还原为 `enkeep`。
+
