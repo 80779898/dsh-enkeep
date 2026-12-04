@@ -287,3 +287,11 @@
 限制：本轮验证时宿主进程仍运行改动前的 `index.js`（未重启），因此**新增配置字段在运行中的宿主里还不在 schema 内**，端到端切档要等宿主重启（或 `dsh plugin` 重装后下次启动）才生效；上述 CSS 契约、设置页与 effect 逻辑均已分别验证。安装目录在验证后已还原为线上版。
 
 范围：`index.js`、`cordis.patch.yml`、`client.js`、`docs/DETAIL.md`、`docs/IMPLEMENTATION-PROGRESS.md`、`docs/DARK-TEXT-TONE-PLAN.md`；未动结构、未动行为、未动其它插件。
+
+## 修订二十：深色文字亮度覆盖聊天区正文（用户反馈补充）
+
+- 反馈：上一版只压了侧栏，聊天记录里的正文仍是近白（`#f9fafb`），左右两块不同步。
+- 原因：聊天正文同样由官方 markdown 容器自己声明 `color:var(--dsw-alias-label-primary)`，而上一版只命中了 `[data-enkeep-viewer] [class*="_markdown_"]`，没覆盖聊天区。
+- 改动：`C:\dev\dsh-enkeep\client.js:253` 把命中范围从「查看器内的 markdown」放宽为全局 `body[data-ds-dark-theme] [class*="_markdown_"]`，聊天记录、查看器、工具卡片共用一条规则；侧栏与查看器容器规则保留。
+- 实测（无头 Edge，深色）：聊天正文 p / strong / inline code 全部 `rgb(204,204,204)`；移除 `--enkeep-fg`（default 档）后回到 `rgb(249,250,251)`；浅色下仍 `rgb(15,17,21)`，不受影响；`pageerror` 0。
+- 影响面：只改文字色，背景/引用条/代码块底色不变；`default` 档等于完全恢复官方观感。

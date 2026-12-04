@@ -245,12 +245,14 @@ window.__ModuleLoader__.load({
       // #151517 上比同屏 VS Code（#cccccc 字）刺眼。这里只换文字色，
       // 背景、hover、选中、边框、代码块全部沿用 dsw 令牌。
       // 三档由 darkTextTone 决定：变量由 Host 配置写入 :root（default 档移除
-      // 变量，落回令牌）。查看器里的 markdown 容器自己声明了
+      // 变量，落回令牌）。官方 markdown 容器自己声明了
       // `color:var(--dsw-alias-label-primary)`，优先级高于外层容器，必须单独命中
-      // `[class*="_markdown_"]`，否则标题/正文仍是近白。
+      // `[class*="_markdown_"]`，否则标题/正文仍是近白。聊天记录、查看器、
+      // 工具卡片里的正文都走同一个容器，因此一条规则即可覆盖「对话区」，
+      // 不需要按每个业务容器逐个列举（也会随官方改版失配）。
       'body[data-ds-dark-theme] [data-enkeep-sidebar]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
       'body[data-ds-dark-theme] [data-enkeep-viewer]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
-      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="_markdown_"]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
+      'body[data-ds-dark-theme] [class*="_markdown_"]{color:var(--enkeep-fg,var(--dsw-alias-label-primary));}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
       'flex:1 1 auto;min-height:0;}',
       // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
