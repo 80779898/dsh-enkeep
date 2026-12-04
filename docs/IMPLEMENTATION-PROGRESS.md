@@ -229,3 +229,26 @@
   - `pageerror` 空；`node --check client.js` = 0。
   - 安装目录验证时镜像源码（`42F250B7…`），验证后已还原为已发布版 `87DD1BD4…`。
 - 文档：`docs/DETAIL.md` 第 8 行补充「查看器不是弹窗，而是与设置页同一种整块中栏阅读面」。
+
+## 修订十八：技能查看器崩溃修复 + 排版对齐 dsh-web
+
+- **真实缺陷（线上可见）**：打开技能查看器时控制台报 `TypeError: Cannot read properties of undefined (reading 'code')`，正文一片空白。
+  - 根因：官方 `MarkdownText` 的代码块渲染器读 `labels.code.copyLabel` / `labels.code.copiedLabel` / `labels.code.toolbarLabels`（前端 bundle `index-CN7NIWNw.js` 字符 840423 处 `QF(e,t,r)`；`labels.*` 的全部用法是 `code` 与 `footnotes`），我们只传了 `{ text }`，正文里一旦有围栏代码块就抛错。
+  - 修法：新增 `MARKDOWN_LABELS`（代码块「复制代码/已复制/自动换行」+ 脚注标题），随 `labels` 传给 `MarkdownText`；`MarkdownBoundary` 的 `<pre>` 兜底保留。
+- **排版对齐 dsh-web**：不再自拟 14px/1.75，改用官方 markdown 的设计令牌：
+  - 容器 `font:var(--dsw-font-markdown-base)`、`color:var(--dsw-alias-label-primary)`；
+  - 标题 `--dsw-font-markdown-h1..h4`、`strong{600}`、`:where(h5,h6)` 用 base-strong；
+  - 段落/列表 `margin:16px 0`、`padding-left:18px`、`li::marker` 用 `label-secondary`；
+  - 链接 `--dsw-alias-link` + 500 字重 + 虚线 hover；`hr` 用 `--dsw-alias-border-l2`；`blockquote` 左 2px `label-caption`；
+  - 行内码 `.875em` + `--dsw-alias-markdown-inline-code` 底 + `--dsw-alias-border-l1` 描边 + `--dsw-radius-sm` + `--ds-font-family-code`；`pre` 同族等宽、`overflow:auto`；
+  - `table` 合并边框、单元格用 `--dsw-alias-border-l2`；
+  - 首/末子元素去外边距（与官方 `:first-child{margin-top:0!important}` 一致）。
+- **内容适配整块区域**：`[data-enkeep-viewer-inner]` 上限 760px → **900px**（居中），正文内边距改 `36px clamp(24px, 4.5vw, 72px) 64px`，宽屏下不再是一条窄柱，窄屏自动收边。
+- 验证（无头 Edge，真实后端）：
+  - 1280×900：`viewer 280,0,1000,900`；`body padding 36px 57.6px 64px`；`innerW 884`；
+  - 计算样式：`inner 15px/25px 400 rgb(15,17,21)`、`p` 同、`h1 22px/31px 700`、`h2 20px/29px 700`、`a rgb(65,118,230) 500`、行内码 `11.375px`（表格单元格上下文）、`pre 13px`；
+  - `hasH1/hasH2/hasPre/hasTable` 全部 true、`hasRawFallback false`、正文 5377 字；
+  - 1024×800：`viewer 280,0,744,800`、`bodyOverflowX 0`、`innerW 651`、表格与代码块宽度都 651（不溢出）；
+  - 代码块工具栏出现「复制代码」按钮文案；`Esc` 关闭后节点数 0；侧栏收窄 `before 280,744 → after 56,968`（边界跟随中栏）；
+  - `pageerror` / `console error` / `[enkeep]` 警告全部为空；`node --check client.js` = 0。
+- 说明：本轮验证时安装目录镜像源码（SHA `11EA4F2A…`），保持镜像状态便于现场刷新核对；正式安装仍需 `npm pack` + `dsh plugin --profile web remove/add`。

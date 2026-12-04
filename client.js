@@ -50,6 +50,19 @@ window.__ModuleLoader__.load({
     const IconInspectPath = primitives && primitives.IconInspectOutlineRegular ? primitives.IconInspectOutlineRegular : null
     const IconTrashPath = primitives && primitives.IconTrashOutlineRegular ? primitives.IconTrashOutlineRegular : null
 
+    // The app's markdown renderer reads per-block labels (`labels.code.*` for the
+    // code-block toolbar, `labels.footnotes.*`), so a bare `text` prop throws as
+    // soon as the body contains a fenced block. Supply the strings ourselves —
+    // the surrounding look comes from the official markdown design tokens.
+    const MARKDOWN_LABELS = {
+      code: {
+        copyLabel: '复制代码',
+        copiedLabel: '已复制',
+        toolbarLabels: { copy: '复制代码', copied: '已复制', wrap: '自动换行', unwrap: '取消自动换行' },
+      },
+      footnotes: { title: '脚注', backLabel: '返回正文' },
+    }
+
     // Skill body / delete routes live next to the legacy list route on the Host.
     const SKILLS_BODY_URL = '/dsh-enkeep-skills/body'
     const SKILLS_DELETE_URL = '/dsh-enkeep-skills/delete'
@@ -462,8 +475,45 @@ window.__ModuleLoader__.load({
       'cursor:pointer;width:28px;height:28px;border-radius:6px;font-size:18px;line-height:1;',
       'padding:0;display:inline-flex;align-items:center;justify-content:center;opacity:.65;}',
       '[data-enkeep-viewer-close]:hover{background:var(--dsw-alias-bg-layer-3);opacity:1;}',
-      '[data-enkeep-viewer-body]{flex:1 1 auto;min-height:0;overflow:auto;padding:28px 32px 48px;}',
-      '[data-enkeep-viewer-inner]{max-width:760px;margin:0 auto;font-size:14px;line-height:1.75;}',
+      '[data-enkeep-viewer-body]{flex:1 1 auto;min-height:0;overflow:auto;',
+      'padding:36px clamp(24px, 4.5vw, 72px) 64px;}',
+      // 排版直接吃官方 markdown 的设计令牌（字号/行高/颜色/链接色/行内码底色），
+      // 这样与聊天区的阅读观感一致，也自动跟随主题与宽度。宽度只比聊天列略宽，
+      // 避免整块区域里出现一条窄柱。
+      '[data-enkeep-viewer-inner]{max-width:900px;margin:0 auto;min-width:0;',
+      'overflow-wrap:anywhere;font:var(--dsw-font-markdown-base);',
+      'color:var(--dsw-alias-label-primary);}',
+      '[data-enkeep-viewer-inner] strong{font-weight:600;}',
+      '[data-enkeep-viewer-inner] h1{font:var(--dsw-font-markdown-h1);margin:32px 0 16px;}',
+      '[data-enkeep-viewer-inner] h2{font:var(--dsw-font-markdown-h2);margin:32px 0 16px;}',
+      '[data-enkeep-viewer-inner] h3{font:var(--dsw-font-markdown-h3);margin:32px 0 16px;}',
+      '[data-enkeep-viewer-inner] h4{font:var(--dsw-font-markdown-h4);margin:16px 0;}',
+      '[data-enkeep-viewer-inner] :where(h5,h6){font:var(--dsw-font-markdown-base-strong);margin:16px 0;}',
+      '[data-enkeep-viewer-inner] :where(h1,h2,h3,h4,h5,h6) strong{font-weight:inherit;}',
+      '[data-enkeep-viewer-inner] p{margin:16px 0;}',
+      '[data-enkeep-viewer-inner] a{color:var(--dsw-alias-link);font-weight:500;',
+      'text-decoration:none;}',
+      '[data-enkeep-viewer-inner] a:hover{text-decoration:underline dotted var(--dsw-alias-link);',
+      'text-underline-offset:3px;}',
+      '[data-enkeep-viewer-inner] :where(ul,ol){margin:16px 0;padding-left:18px;}',
+      '[data-enkeep-viewer-inner] li:not(:first-child){margin-top:6px;}',
+      '[data-enkeep-viewer-inner] li::marker{line-height:24px;color:var(--dsw-alias-label-secondary);}',
+      '[data-enkeep-viewer-inner] blockquote{border-left:2px solid var(--dsw-alias-label-caption);',
+      'margin:16px 0 0;padding-left:14px;}',
+      '[data-enkeep-viewer-inner] hr{display:block;border:none;height:.5px;margin:32px 0;',
+      'background:var(--dsw-alias-border-l2);}',
+      '[data-enkeep-viewer-inner] pre{margin:16px 0;font-family:var(--ds-font-family-code);',
+      'overflow:auto;}',
+      '[data-enkeep-viewer-inner] :not(pre) > code{display:inline-flex;align-items:center;',
+      'box-sizing:border-box;font-family:var(--ds-font-family-code);font-size:.875em;',
+      'background-color:var(--dsw-alias-markdown-inline-code);',
+      'border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);',
+      'padding:0 5px;}',
+      '[data-enkeep-viewer-inner] table{border-collapse:collapse;max-width:100%;}',
+      '[data-enkeep-viewer-inner] :where(th,td){border:1px solid var(--dsw-alias-border-l2);',
+      'padding:6px 10px;text-align:left;}',
+      '[data-enkeep-viewer-inner] > *:first-child{margin-top:0 !important;}',
+      '[data-enkeep-viewer-inner] > *:last-child{margin-bottom:0 !important;}',
       '[data-enkeep-modal-path]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;',
       'font-size:11px;line-height:1.5;opacity:.65;word-break:break-all;}',
       '[data-enkeep-modal-note]{font-size:12px;opacity:.75;}',
@@ -2045,7 +2095,7 @@ window.__ModuleLoader__.load({
           h(MarkdownBoundary, {
             component: MarkdownText,
             fallback: h('pre', { 'data-enkeep-skill-view-raw': true }, state.body),
-          }, MarkdownText ? h(MarkdownText, { text: state.body }) : null),
+          }, MarkdownText ? h(MarkdownText, { text: state.body, labels: MARKDOWN_LABELS }) : null),
           state.truncated ? h('p', { 'data-enkeep-skill-view-note': true }, '内容过长，仅显示前 512 KB。') : null)
       }
       return h('div', {
