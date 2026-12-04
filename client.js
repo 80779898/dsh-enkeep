@@ -296,7 +296,7 @@ window.__ModuleLoader__.load({
       '[data-enkeep-new]:disabled{opacity:.45;cursor:default;}',
       '[data-enkeep-new] svg{flex:0 0 auto;}',
       '[data-enkeep-new-label]{overflow:hidden;text-overflow:ellipsis;}',
-      // 对话一段常驻；工作区与技能两个低频段合成一个页签区（默认工作区）。
+      // 对话一段常驻；提示词 / 工作区 / 技能三个低频段合成一个页签区（默认提示词）。
       '[data-enkeep-section]{display:flex;flex-direction:column;gap:2px;min-width:0;',
       'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
       '[data-enkeep-section] + [data-enkeep-section]{margin-top:8px;}',
@@ -2285,7 +2285,7 @@ window.__ModuleLoader__.load({
     }
 
     function ActivityList({ form, collapsed, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
-      // 对话常驻一段；工作区与技能两个低频段合并在同一个页签区（默认工作区）。
+      // 对话常驻一段；提示词 / 工作区 / 技能三个低频段合并在同一个页签区（默认提示词）。
       // 选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
       // 外派子树唯一驱动源：selectedId。选中某个助手对话时，它的外派会话以
@@ -2623,8 +2623,8 @@ window.__ModuleLoader__.load({
           setSkillDeleteError(String(error && error.message || error))
         })
       }
-      // 工作区 / 技能页签：默认工作区（技能是低频段，不占常驻高度）。
-      const [bottomTab, setBottomTab] = React.useState('workspace')
+      // 提示词 / 工作区 / 技能页签：默认提示词（工作区与技能是低频段，不占常驻高度）。
+      const [bottomTab, setBottomTab] = React.useState('prompt')
       const skillBuckets = React.useMemo(() => buildSkillBuckets(skillState.skills, skillCwd), [skillState.skills, skillCwd])
       // 提示词页签：数据来自 wordStore（与输入框右侧词面板共用同一份存储与
       // 「全部 / 全局 / 当前项目」筛选档），按使用频率降序；新增 / 修改 / 删除
@@ -2937,7 +2937,7 @@ window.__ModuleLoader__.load({
                   : null)
             })
               : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
-          // 下段：工作区 / 技能 / 提示词合并成一个页签区（默认工作区），段头即
+          // 下段：提示词 / 工作区 / 技能合并成一个页签区（默认提示词），段头即
           // 页签条；右侧动作随页签切换（工作区：新建 + 设置；技能：刷新；
           // 提示词：新增）。
           h('section', { 'data-enkeep-section': 'bottom', 'data-enkeep-bottom-active': bottomTab },
@@ -2945,7 +2945,14 @@ window.__ModuleLoader__.load({
               // 页签是「二选一的分段控件」，不是 ARIA tabs：没有独立的 tabpanel
               // 容器（工作区页直接是一串行），所以用 aria-pressed 表达选中，
               // 不伪造 role=tab + aria-selected。
-              h('div', { 'data-enkeep-bottom-tabs': true, role: 'group', 'aria-label': '工作区、技能与提示词' },
+              h('div', { 'data-enkeep-bottom-tabs': true, role: 'group', 'aria-label': '提示词、工作区与技能' },
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-bottom-tab': 'prompt',
+                  'data-enkeep-tab-active': bottomTab === 'prompt' ? true : undefined,
+                  'aria-pressed': bottomTab === 'prompt' ? 'true' : 'false',
+                  onClick: () => setBottomTab('prompt'),
+                }, '提示词', h('span', null, `${promptBuckets.all.length} 条`)),
                 h('button', {
                   type: 'button',
                   'data-enkeep-bottom-tab': 'workspace',
@@ -2959,14 +2966,7 @@ window.__ModuleLoader__.load({
                   'data-enkeep-tab-active': bottomTab === 'skills' ? true : undefined,
                   'aria-pressed': bottomTab === 'skills' ? 'true' : 'false',
                   onClick: () => setBottomTab('skills'),
-                }, '技能', h('span', null, `${skillBuckets.all} 个`)),
-                h('button', {
-                  type: 'button',
-                  'data-enkeep-bottom-tab': 'prompt',
-                  'data-enkeep-tab-active': bottomTab === 'prompt' ? true : undefined,
-                  'aria-pressed': bottomTab === 'prompt' ? 'true' : 'false',
-                  onClick: () => setBottomTab('prompt'),
-                }, '提示词', h('span', null, `${promptBuckets.all.length} 条`))),
+                }, '技能', h('span', null, `${skillBuckets.all} 个`))),
               h('div', { 'data-enkeep-section-actions': true },
                 bottomTab === 'workspace'
                   ? [
