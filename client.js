@@ -318,7 +318,9 @@ window.__ModuleLoader__.load({
       '[data-enkeep-skill-bar]{display:flex;align-items:center;gap:4px;padding:2px 2px 4px;}',
       '[data-enkeep-skill-filter]{border:1px solid transparent;background:transparent;color:inherit;',
       'cursor:pointer;font-size:11px;line-height:1;padding:4px 8px;border-radius:999px;opacity:.65;}',
-      '[data-enkeep-skill-filter]:hover{background:var(--dsw-alias-bg-layer-3);opacity:.9;}',
+            '[data-enkeep-skill-filter]:hover{background:var(--dsw-alias-bg-layer-3);opacity:.9;}',
+      '[data-enkeep-skill-filter]:disabled{opacity:.45;cursor:default;}',
+      '[data-enkeep-skill-filter]:disabled:hover{background:transparent;opacity:.45;}',
       '[data-enkeep-skill-filter][aria-pressed="true"]{background:var(--dsw-alias-bg-layer-2);',
       'border-color:var(--dsw-alias-border-l3);opacity:1;font-weight:600;}',
       '[data-enkeep-skill-item]{display:flex;align-items:center;width:100%;box-sizing:border-box;border-radius:6px;}',
@@ -634,38 +636,44 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
-    // --- Composer quick-prompt dock ------------------------------------------
-    // Quick prompts, rendered on composer.composer.dock (the composer's bottom
-    // row, below the textarea). Our content sits on the LEFT of that single row;
-    // the native stats pills + ContextMeter stay RIGHT. The current-session
-    // chip was removed (the label now lives in the conversation header only).
+    // --- Composer dock row -----------------------------------------------------
+    // The dock is `conversation.input.dock`, the composer's bottom row (native
+    // stats pills + ContextMeter). We no longer draw anything there — the prompt
+    // list moved to the sidebar's 「提示词」 tab — but the row still needs to be
+    // exactly as wide as the composer card, so this stylesheet stays.
     const CURRENT_STYLE_ID = 'enkeep-current'
     const CURRENT_CSS = [
-      // Make the shared dock EXACTLY as wide as the composer card so the
-      // quick-prompt row (left) and the native ContextMeter (right) line up
-      // with the INPUT BOX's outer edges on both ends. Important: native
-      // .uV2eYG_dock{max-width:100%} is injected AFTER our stylesheet at equal
+      // Make the shared dock EXACTLY as wide as the composer card so the native
+      // stats pills + ContextMeter (right) line up with the INPUT BOX's outer
+      // edges on both ends. Important: native .uV2eYG_dock{max-width:100%} is
+      // injected AFTER our stylesheet at equal
       // specificity, so without !important the dock falls back to root width
       // (~25px WIDER than the card), pushing both ends out ~12.5px — the
       // actual bug. box-sizing keeps width:100% total; native padding-top is
       // untouched. We only READ the width var -> width-vars stay read-only.
       '[data-composer-dock]{box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,100%)!important;}',
-      // Grow to absorb free space, pushing native stats to the right edge.
-      '[data-enkeep-composer-current]{',
-      'display:flex;justify-content:flex-start;align-items:center;gap:6px;',
-      'flex:1 1 auto;width:auto;min-width:0;max-width:none;margin:0;}',
-      // High-frequency quick-access row: single line, horizontal scroll, never wraps
-      // and never writes chat-width variables (width isolation).
-      '[data-enkeep-quick]{display:flex;align-items:center;gap:4px;',
-      'min-width:0;flex:1 1 auto;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;}',
-      '[data-enkeep-quick]::-webkit-scrollbar{height:4px;}',
-      '[data-enkeep-quick]::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l3);border-radius:4px;}',
-      '[data-enkeep-quick-item]{flex:0 0 auto;max-width:170px;overflow:hidden;text-overflow:ellipsis;',
-      'white-space:nowrap;padding:3px 9px;font-size:12px;line-height:18px;',
-      'border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,8px);',
-      'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-text-2);cursor:pointer;}',
-      '[data-enkeep-quick-item]:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-text-1);}',
-      '[data-enkeep-quick-item]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
+      // 提示词页签的行：与技能行同构（背景画在行容器上，动作键默认隐藏）。
+      '[data-enkeep-prompt-item]{display:flex;align-items:center;width:100%;box-sizing:border-box;border-radius:6px;}',
+      '[data-enkeep-prompt-item]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-prompt-item]:hover [data-enkeep-activity-row-actions],',
+      '[data-enkeep-prompt-item]:focus-within [data-enkeep-activity-row-actions]{display:inline-flex;}',
+      '[data-enkeep-prompt-main]{display:flex;align-items:baseline;gap:8px;flex:1 1 auto;min-width:0;',
+      'border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;',
+      'font-size:12px;text-align:left;}',
+      '[data-enkeep-prompt-name]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-prompt-count]{flex:0 0 auto;font-size:11px;opacity:.55;}',
+      '[data-enkeep-prompt-note]{padding:6px 8px;font-size:12px;opacity:.6;}',
+      // 「＋」按钮与技能页的刷新键同为 20px 方块，字形单独放大才不会显得缩在角落。
+      '[data-enkeep-prompt-add-glyph]{display:block;font-size:15px;line-height:1;}',
+      // 提示词编辑面复用查看器的整块外壳与头部，只补表单自身。
+      '[data-enkeep-editor-field]{display:flex;flex-direction:column;gap:6px;margin:0 0 16px;}',
+      '[data-enkeep-editor-label]{font-size:12px;opacity:.65;}',
+      '[data-enkeep-editor-input],[data-enkeep-editor-area]{box-sizing:border-box;width:100%;',
+      'border:1px solid var(--enkeep-border, var(--dsw-alias-border-l3));border-radius:8px;',
+      'background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-size:14px;padding:8px 10px;}',
+      '[data-enkeep-editor-input]:focus,[data-enkeep-editor-area]:focus{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
+      '[data-enkeep-editor-area]{min-height:220px;resize:vertical;line-height:1.6;}',
+      '[data-enkeep-editor-error]{margin:0 0 12px;font-size:12px;color:var(--dsw-alias-state-danger-primary, #d9534f);}',
       // Alternate send button: absolute-positioned against the composer row
       // (container-type:inline-size establishes the containing block), sitting
       // flush to the LEFT of the native primary send button. Style mirrors the
@@ -1779,20 +1787,22 @@ window.__ModuleLoader__.load({
       return h(AlternateSendButton, { shell, busyEnter, useInput, useSessionStatus, useSession, sessionId })
     }
 
-    // Above-composer dock: current-session plain label (left) + high-frequency
-    // prompt buttons (right, same row). `useSessions`/`sessionId`/`useInput`/
-    // `inputActions` are standard props auto-injected into session-scope slots.
-    // `form` is supplied via inject so the quick row can read quickPromptCount.
-    function ComposerDock({ form, useSessions, sessionId, useInput, inputActions }) {
-      const [, force] = React.useState(0)
-      React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
-      // The current-session label now lives in the conversation header only;
-      // this dock keeps just the quick-prompt row. useSessions/sessionId are
-      // still forwarded to QuickPrompts.
-      const showWords = (form.getSnapshot().value || {}).showCommonWords !== false
-      const quick = showWords ? h(QuickPrompts, { form, useInput, inputActions, useSessions, sessionId }) : null
-      if (!quick) return null
-      return h('div', { 'data-enkeep-composer-current': true }, quick)
+    // Composer dock carries no UI of its own: it exists only to hold the single
+    // wordStore inserter (draft read/append via the official inputActions). Both
+    // the word panel's "insert" and the sidebar prompt tab's "insert" go through
+    // it, so it must stay registered even when no prompt UI is visible.
+    function ComposerDock({ useInput, inputActions }) {
+      const draft = typeof useInput === 'function' ? (useInput((s) => (s === void 0 ? '' : s.draft)) ?? '') : ''
+      const draftRef = React.useRef(draft); draftRef.current = draft
+      React.useEffect(() => {
+        if (typeof inputActions?.setDraft !== 'function') return undefined
+        return wordStore.registerInserter((content) => {
+          const base = draftRef.current || ''
+          const sep = base !== '' && !/\s$/.test(base) ? ' ' : ''
+          inputActions.setDraft(base + sep + content)
+        })
+      }, [inputActions])
+      return null
     }
 
     // Enkeep-private pinned SessionId set (drives activity list pinned zone + lock).
@@ -2097,13 +2107,17 @@ window.__ModuleLoader__.load({
       return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
     }
 
-    function SkillViewer({ skill, state, onClose }) {
+    /**
+     * Bounds of the centre column (chat area). The official settings page takes
+     * this exact box, so a full-area reading/editing surface reuses it.
+     * Subscribes to both window resize and the column's own box change: the
+     * sidebar collapsing resizes the column without firing a window resize.
+     */
+    function useViewerBounds() {
       const [bounds, setBounds] = React.useState(measureCenterColumn)
       React.useEffect(() => {
         const sync = () => setBounds(measureCenterColumn())
         window.addEventListener('resize', sync)
-        // The centre column also moves when the sidebar collapses, which is a
-        // layout change rather than a window resize — observe its box too.
         const column = typeof document !== 'undefined' ? document.querySelector('[class*="_centerCol"]') : null
         const observer = column && typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
         if (observer && column) observer.observe(column)
@@ -2112,6 +2126,11 @@ window.__ModuleLoader__.load({
           if (observer) observer.disconnect()
         }
       }, [])
+      return bounds
+    }
+
+    function SkillViewer({ skill, state, onClose }) {
+      const bounds = useViewerBounds()
       const style = bounds
         ? {
           left: bounds.left + 'px', top: bounds.top + 'px',
@@ -2607,6 +2626,81 @@ window.__ModuleLoader__.load({
       // 工作区 / 技能页签：默认工作区（技能是低频段，不占常驻高度）。
       const [bottomTab, setBottomTab] = React.useState('workspace')
       const skillBuckets = React.useMemo(() => buildSkillBuckets(skillState.skills, skillCwd), [skillState.skills, skillCwd])
+      // 提示词页签：数据来自 wordStore（与输入框右侧词面板共用同一份存储与
+      // 「全部 / 全局 / 当前项目」筛选档），按使用频率降序；新增 / 修改 / 删除
+      // 都在侧栏完成。频率为 0 的按 id 稳定排序，避免每次渲染跳动。
+      const wordState = useExternalStore(wordStore)
+      const promptProjectKey = wordsNormalizeProject(skillCwd)
+      const promptBuckets = React.useMemo(() => {
+        const byCount = (a, b) => (b.useCount - a.useCount) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+        const global = (wordState.global || []).slice().sort(byCount)
+        const project = promptProjectKey === null ? [] : (wordState.projects[promptProjectKey] || []).slice().sort(byCount)
+        return { global, project, all: global.concat(project).sort(byCount) }
+      }, [wordState, promptProjectKey])
+      // wordStore 的筛选档是 all/global/current；无会话时「当前」不可用，只在
+      // 视图层回落「全部」，绝不改存储（否则会连带改掉输入框词面板的筛选）。
+      const promptFilter = wordState.mode === 'global'
+        ? 'global'
+        : (wordState.mode === 'current' && promptProjectKey !== null ? 'project' : 'all')
+      // 「当前项目」这一档在没有会话时不可选：直接忽略点击，避免出现「按钮看着没
+      // 反应、筛选却已被写进存储」的错觉。
+      const selectPromptFilter = (value) => {
+        if (value === 'project' && promptProjectKey === null) return
+        wordStore.setMode(value === 'project' ? 'current' : value)
+      }
+      const [promptEditor, setPromptEditor] = React.useState(null)
+      const [promptDelete, setPromptDelete] = React.useState(null)
+      const openPromptEditor = (prompt, bucket) => setPromptEditor(prompt
+        ? {
+          id: prompt.id,
+          bucket,
+          keyword: prompt.keyword || '',
+          content: prompt.content,
+          error: '',
+          canProject: promptProjectKey !== null,
+        }
+        : {
+          id: null,
+          bucket: promptFilter === 'project' ? 'project' : 'global',
+          keyword: '',
+          content: '',
+          error: '',
+          canProject: promptProjectKey !== null,
+        })
+      const patchPromptEditor = (patch) => setPromptEditor((prev) => (prev ? { ...prev, ...patch } : prev))
+      const savePrompt = () => {
+        if (!promptEditor) return
+        const content = String(promptEditor.content || '')
+        if (content.trim() === '') { patchPromptEditor({ error: '正文不能为空' }); return }
+        const bucket = promptEditor.bucket === 'project' ? 'project' : 'global'
+        if (bucket === 'project' && promptProjectKey === null) {
+          patchPromptEditor({ error: '没有打开会话，无法保存到当前项目' })
+          return
+        }
+        const existing = promptEditor.id
+          ? [...promptBuckets.global, ...promptBuckets.project].find((p) => p.id === promptEditor.id)
+          : null
+        const saved = wordStore.upsert({
+          id: promptEditor.id || undefined,
+          keyword: String(promptEditor.keyword || '').trim(),
+          content,
+          useCount: existing ? existing.useCount : 0,
+        }, bucket, promptProjectKey)
+        if (!saved) { patchPromptEditor({ error: '这条提示词没能保存，请检查正文内容' }); return }
+        setPromptEditor(null)
+      }
+      const confirmPromptDelete = () => {
+        if (!promptDelete) return
+        wordStore.remove(promptDelete.prompt.id, promptDelete.bucket, promptProjectKey)
+        setPromptDelete(null)
+      }
+      // 编辑面是盖住右侧聊天区的整块阅读面（没有遮罩），Esc 关闭。
+      React.useEffect(() => {
+        if (!promptEditor) return undefined
+        const onKey = (e) => { if (e.key === 'Escape') setPromptEditor(null) }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [promptEditor])
 
       // 工作区 tab：排除派任务目录（固定前缀与 dsh-assistant 约定一致）。
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
@@ -2843,14 +2937,15 @@ window.__ModuleLoader__.load({
                   : null)
             })
               : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
-          // 下段：工作区 / 技能合并成一个页签区（默认工作区），段头即页签条；
-          // 右侧动作随页签切换（工作区：新建 + 设置；技能：刷新）。
+          // 下段：工作区 / 技能 / 提示词合并成一个页签区（默认工作区），段头即
+          // 页签条；右侧动作随页签切换（工作区：新建 + 设置；技能：刷新；
+          // 提示词：新增）。
           h('section', { 'data-enkeep-section': 'bottom', 'data-enkeep-bottom-active': bottomTab },
             h('div', { 'data-enkeep-section-head': true },
               // 页签是「二选一的分段控件」，不是 ARIA tabs：没有独立的 tabpanel
               // 容器（工作区页直接是一串行），所以用 aria-pressed 表达选中，
               // 不伪造 role=tab + aria-selected。
-              h('div', { 'data-enkeep-bottom-tabs': true, role: 'group', 'aria-label': '工作区与技能' },
+              h('div', { 'data-enkeep-bottom-tabs': true, role: 'group', 'aria-label': '工作区、技能与提示词' },
                 h('button', {
                   type: 'button',
                   'data-enkeep-bottom-tab': 'workspace',
@@ -2864,7 +2959,14 @@ window.__ModuleLoader__.load({
                   'data-enkeep-tab-active': bottomTab === 'skills' ? true : undefined,
                   'aria-pressed': bottomTab === 'skills' ? 'true' : 'false',
                   onClick: () => setBottomTab('skills'),
-                }, '技能', h('span', null, `${skillBuckets.all} 个`))),
+                }, '技能', h('span', null, `${skillBuckets.all} 个`)),
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-bottom-tab': 'prompt',
+                  'data-enkeep-tab-active': bottomTab === 'prompt' ? true : undefined,
+                  'aria-pressed': bottomTab === 'prompt' ? 'true' : 'false',
+                  onClick: () => setBottomTab('prompt'),
+                }, '提示词', h('span', null, `${promptBuckets.all.length} 条`))),
               h('div', { 'data-enkeep-section-actions': true },
                 bottomTab === 'workspace'
                   ? [
@@ -2887,31 +2989,51 @@ window.__ModuleLoader__.load({
                       onClick: runAction(openSettings),
                     }, h(HeaderIcon, { kind: 'settings' })),
                   ]
-                  : h('button', {
-                    type: 'button',
-                    'data-enkeep-activity-action': true,
-                    'data-enkeep-skills-refresh': true,
-                    title: '刷新技能列表',
-                    'aria-label': '刷新技能列表',
-                    onClick: refreshSkills,
-                  }, h(SkillRefreshIcon)))),
+                  : bottomTab === 'skills'
+                    ? h('button', {
+                      type: 'button',
+                      'data-enkeep-activity-action': true,
+                      'data-enkeep-skills-refresh': true,
+                      title: '刷新技能列表',
+                      'aria-label': '刷新技能列表',
+                      onClick: refreshSkills,
+                    }, h(SkillRefreshIcon))
+                    : h('button', {
+                      type: 'button',
+                      'data-enkeep-activity-action': true,
+                      'data-enkeep-prompt-add': true,
+                      title: '新增提示词',
+                      'aria-label': '新增提示词',
+                      onClick: () => openPromptEditor(null),
+                    }, h('span', { 'data-enkeep-prompt-add-glyph': true, 'aria-hidden': 'true' }, '+')))),
             // 收窄态（rail）下页签条是隐藏的：此时固定显示工作区行的状态点，
-            // 否则停在技能页会把底部整段留空、rail 上一条状态点都看不到。
+            // 否则停在技能页 / 提示词页会把底部整段留空、rail 上一条状态点都看不到。
             collapsed || bottomTab === 'workspace'
               ? workspaceListNode
               // 技能页：与工作区同构的只读列表，点击行把 `/name ` 插进输入框。
-              : h(SkillsPanel, {
-                hasSession: typeof skillSessionId === 'string' && skillSessionId !== '',
-                status: skillState.status,
-                buckets: skillBuckets,
-                filter: skillFilter,
-                onFilter: setSkillFilter,
-                onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
-                onRetry: refreshSkills,
-                onCopy: onCopySkillPath,
-                onView: (skill) => setSkillView(skill),
-                onDelete: openSkillDelete,
-              }))),
+              : bottomTab === 'skills'
+                ? h(SkillsPanel, {
+                  hasSession: typeof skillSessionId === 'string' && skillSessionId !== '',
+                  status: skillState.status,
+                  buckets: skillBuckets,
+                  filter: skillFilter,
+                  onFilter: setSkillFilter,
+                  onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
+                  onRetry: refreshSkills,
+                  onCopy: onCopySkillPath,
+                  onView: (skill) => setSkillView(skill),
+                  onDelete: openSkillDelete,
+                })
+                // 提示词页：按使用频率降序，点击整行插入正文（并累加计数）。
+                : h(PromptsPanel, {
+                  hasSession: typeof skillSessionId === 'string' && skillSessionId !== '',
+                  buckets: promptBuckets,
+                  filter: promptFilter,
+                  onFilter: selectPromptFilter,
+                  onInsert: (prompt) => wordStore.insert(prompt.id),
+                  onEdit: openPromptEditor,
+                  onDelete: (prompt, bucket) => setPromptDelete({ prompt, bucket }),
+                }))),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
         portalToBody(skillView ? h(SkillViewer, {
@@ -2946,6 +3068,36 @@ window.__ModuleLoader__.load({
           'data-enkeep-copy-hint': true,
           'data-hint-ok': copyHint.ok ? true : undefined,
         }, copyHint.ok ? '已复制技能路径' : '复制失败')) : null,
+        // 提示词编辑：与技能查看同一种「盖住右侧聊天区」的整块面，不是居中弹窗。
+        promptEditor ? portalToBody(h(PromptEditor, {
+          draft: promptEditor,
+          error: promptEditor.error,
+          onChange: patchPromptEditor,
+          onCancel: () => setPromptEditor(null),
+          onSave: savePrompt,
+        })) : null,
+        // 删除提示词只移除列表条目（不改已插入的内容，也不碰磁盘）。
+        portalToBody(promptDelete ? h('div', {
+          'data-enkeep-modal-mask': true,
+          onClick: () => setPromptDelete(null),
+        },
+          h('div', { 'data-enkeep-modal': true, onClick: (e) => e.stopPropagation() },
+            h('strong', null, '删除提示词'),
+            h('p', null, '确定删除「' + promptTitle(promptDelete.prompt) + '」？'),
+            h('code', { 'data-enkeep-modal-path': true }, promptDelete.prompt.content),
+            h('p', { 'data-enkeep-modal-note': true },
+              promptDelete.bucket === 'project'
+                ? '该提示词属于当前项目，删除后只影响本项目。'
+                : '该提示词位于全局列表，删除后所有项目都不再显示它。'),
+            h('p', { 'data-enkeep-modal-danger-note': true }, '只从列表移除，已经插入到输入框里的内容不受影响。'),
+            h('div', { 'data-enkeep-modal-actions': true },
+              h('button', { type: 'button', onClick: () => setPromptDelete(null) }, '取消'),
+              h('button', {
+                type: 'button',
+                'data-enkeep-modal-primary': true,
+                'data-enkeep-modal-danger': true,
+                onClick: confirmPromptDelete,
+              }, '删除提示词')))) : null),
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
           h('div', { 'data-enkeep-modal': true, onClick: (e) => e.stopPropagation() },
             h('strong', null, '归档会话'),
@@ -3079,11 +3231,23 @@ window.__ModuleLoader__.load({
       if (typeof cwd !== 'string' || cwd === '') return null
       return cwd.replace(/[/\\]+$/, '').replace(/\\/g, '/').toLowerCase()
     }
-    // Button/label text: keyword first, else first 8 chars of content (whitespace collapsed).
-    function promptLabel(p) {
-      if (typeof p.keyword === 'string' && p.keyword.trim() !== '') return p.keyword
-      const text = String(p.content || '').replace(/\s+/g, ' ')
-      return text.length > 8 ? text.slice(0, 8) + '…' : text
+    // Row label: keyword first; otherwise the content itself with runs of
+    // whitespace collapsed. No character budget here — the row clips it with
+    // CSS ellipsis, so how much is visible follows the sidebar width instead of
+    // a fixed cut. The full text stays available through the row's `title`.
+    // 完整口径：有关键词就是「关键词：正文」，否则是压成单行的正文。侧栏页签与
+    // 输入框词面板共用这一份，避免同一条提示词在两边显示成两个样子；长度交给
+    // CSS 省略号，不在数据层截断。
+    function promptText(p) {
+      const body = String(p.content || '').replace(/\s+/g, ' ').trim()
+      const keyword = typeof p.keyword === 'string' ? p.keyword.trim() : ''
+      return keyword === '' ? body : keyword + '：' + body
+    }
+
+    // 需要固定宽度的位置（弹窗标题、悬停提示）用短标签，避免整段正文涌进来。
+    function promptTitle(p, limit = 28) {
+      const text = promptText(p)
+      return text.length > limit ? text.slice(0, limit) + '…' : text
     }
 
     // Three-way merge by id: base=last synced, theirs=server, mine=local.
@@ -3112,9 +3276,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Module-level single source of truth shared by the panel (input.right), the
-     * quick row (composer.dock) and the settings editor. Owning sync here avoids two
-     * components each running their own poll/push and clobbering each other.
+     * Module-level single source of truth shared by the composer word panel
+     * (input.right), the sidebar 「提示词」 tab and the settings editor. Owning
+     * sync here avoids several components each running their own poll/push and
+     * clobbering each other.
      */
     function createWordStore() {
       let state = {
@@ -3128,7 +3293,11 @@ window.__ModuleLoader__.load({
       let baseState = null
       let warned = false
       let started = false
-      let inserter = null
+      // Two independent seats hand us a way to write into the composer (our own dock
+      // bridge, and the word panel that lives in `conversation.input.right`). A single
+      // slot would let whichever registered last own it, so unmounting that one — for
+      // example while the word panel is switched off — silently killed every insert.
+      const inserters = new Set()
       let pushTimer = null
       let pullTimer = null
       const listeners = new Set()
@@ -3159,8 +3328,21 @@ window.__ModuleLoader__.load({
         return () => { listeners.delete(fn) }
       }
       const registerInserter = (fn) => {
-        inserter = fn
-        return () => { if (inserter === fn) inserter = null }
+        inserters.add(fn)
+        return () => { inserters.delete(fn) }
+      }
+      // Newest wins, and a seat that throws is skipped instead of blocking the others.
+      const runInserter = (content) => {
+        const pending = Array.from(inserters)
+        for (let i = pending.length - 1; i >= 0; i -= 1) {
+          try {
+            pending[i](content)
+            return true
+          } catch (error) {
+            console.warn('[enkeep] prompt insert failed', error)
+          }
+        }
+        return false
       }
       const locate = (id) => {
         const g = state.global.find((p) => p.id === id)
@@ -3177,25 +3359,28 @@ window.__ModuleLoader__.load({
       // Public actions — every one goes through commit() so both subscribers update.
       const insert = (id) => {
         const loc = locate(id)
-        if (!loc) return
-        if (typeof inserter === 'function') {
-          try { inserter(loc.prompt.content) } catch (e) { console.warn('[enkeep] prompt insert failed', e) }
-        }
+        if (!loc) return false
+        // 没能写进输入框就不算一次使用：否则统计会被「点了但没插进去」的动作污染。
+        if (!runInserter(loc.prompt.content)) return false
         if (loc.list === 'global') commit({ ...state, global: bump(state.global, id) })
         else commit({ ...state, projects: { ...state.projects, [loc.key]: bump(state.projects[loc.key], id) } })
+        return true
       }
+      // Returns the stored prompt, or null when the input cannot be normalised — the
+      // caller surfaces that instead of closing the editor on a silent no-op.
       const upsert = (prompt, bucket, key) => {
         const p = normalizePrompt({ ...prompt, id: prompt.id || genId() }, 0)
-        if (!p) return
+        if (!p) return null
         if (bucket === 'global') {
           const exists = state.global.some((x) => x.id === p.id)
           commit({ ...state, global: exists ? state.global.map((x) => (x.id === p.id ? p : x)) : [...state.global, p] })
         } else {
-          if (!key) return
+          if (!key) return null
           const cur = state.projects[key] ?? []
           const exists = cur.some((x) => x.id === p.id)
           commit({ ...state, projects: { ...state.projects, [key]: exists ? cur.map((x) => (x.id === p.id ? p : x)) : [...cur, p] } })
         }
+        return p
       }
       const remove = (id, bucket, key) => {
         if (bucket === 'global') commit({ ...state, global: state.global.filter((p) => p.id !== id) })
@@ -3346,10 +3531,7 @@ window.__ModuleLoader__.load({
 
       // Insert arbitrary text through the registered composer inserter without
       // requiring an existing library entry (used by unfavorited skill rows).
-      const insertContent = (content) => {
-        if (typeof inserter !== 'function') return
-        try { inserter(content) } catch (e) { console.warn('[enkeep] prompt insert failed', e) }
-      }
+      const insertContent = (content) => runInserter(content)
 
       return { subscribe, getSnapshot, registerInserter, insert, insertContent, upsert, remove, resetCount, resetAllCounts, setMode, addToGlobal }
     }
@@ -3490,10 +3672,9 @@ window.__ModuleLoader__.load({
     // A word row in the panel: show the FULL content so long multi-line prompts
     // are readable. Marquee on hover reveals the tail when it overflows.
     // Keyword (when present) is shown as a leading tag; it never replaces the
-    // body. The 8-char truncation is only for the space-limited quick chips.
+    // body. Label text is shared with the sidebar tab (`promptText`).
     function WordsRow({ prompt, showToGlobal, alreadyGlobal, onInsert, onRemove, onAddToGlobal }) {
-      const hasKw = typeof prompt.keyword === 'string' && prompt.keyword.trim() !== ''
-      const label = hasKw ? prompt.keyword + '：' + prompt.content : prompt.content
+      const label = promptText(prompt)
       const [hovered, setHovered] = React.useState(false)
       const [overflow, setOverflow] = React.useState(0)
       const btnRef = React.useRef(null)
@@ -3766,43 +3947,150 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * QuickPrompts — top-N (by useCount) prompt buttons rendered inline right
-     * after the current-session chip, on conversation.composer.dock. Single-line
-     * horizontal scroll; clicking inserts the full content via the store.
+     * PromptsPanel — the sidebar "提示词" tab. Read-only list over wordStore,
+     * sorted by use count (high → low, id as a stable tie-break). Clicking the
+     * row body inserts through the composer dock's inserter, exactly like the
+     * word panel; the hover actions edit and delete one entry.
      */
-    function QuickPrompts({ form, useInput, inputActions, useSessions, sessionId }) {
-      const state = useExternalStore(wordStore)
-      const [, force] = React.useState(0)
-      React.useEffect(() => form.subscribe(() => force((n) => n + 1)), [form])
-      const rawN = Number((form.getSnapshot().value || {}).quickPromptCount)
-      const n = Number.isFinite(rawN) ? Math.max(1, Math.min(12, Math.trunc(rawN))) : 6
-      const draft = typeof useInput === 'function' ? (useInput((s) => (s === void 0 ? '' : s.draft)) ?? '') : ''
-      const cwd = typeof useSessions === 'function'
-        ? useSessions((s) => (sessionId === void 0 ? void 0 : s.byId[sessionId]?.cwd))
-        : void 0
-      const projectKey = wordsNormalizeProject(cwd)
-      const draftRef = React.useRef(draft); draftRef.current = draft
-      React.useEffect(() => {
-        if (typeof inputActions?.setDraft !== 'function') return undefined
-        return wordStore.registerInserter((content) => {
-          const base = draftRef.current || ''
-          const sep = base !== '' && !/\s$/.test(base) ? ' ' : ''
-          inputActions.setDraft(base + sep + content)
-        })
-      }, [inputActions])
-      const top = React.useMemo(() => {
-        const all = [...state.global, ...(projectKey === null ? [] : (state.projects[projectKey] ?? []))]
-        return all.slice().sort((a, b) =>
-          (b.useCount - a.useCount) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, n)
-      }, [state.global, state.projects, projectKey, n])
-      if (top.length === 0) return null
-      return h('div', { 'data-enkeep-quick': true }, top.map((p) =>
+    function PromptsPanel({ hasSession, buckets, filter, onFilter, onInsert, onEdit, onDelete }) {
+      const shown = filter === 'project' ? buckets.project
+        : filter === 'global' ? buckets.global
+          : buckets.all
+      let body
+      if (shown.length === 0) {
+        const note = filter === 'project'
+          ? (hasSession ? '当前项目还没有提示词' : '打开一个会话后可看到项目提示词')
+          : filter === 'global' ? '还没有全局提示词' : '还没有提示词，点右上角「＋」新增'
+        body = h('div', { 'data-enkeep-prompt-note': true }, note)
+      } else {
+        // 每条只算一次归属，避免在行渲染里对项目桶做一次线性查找（n 条 × n 次）。
+        const bucketOf = new Map()
+        for (const p of buckets.project) bucketOf.set(p.id, 'project')
+        body = h('div', { 'data-enkeep-prompt-list': true }, shown.map((p) => {
+          const bucket = bucketOf.get(p.id) || 'global'
+          return h('div', {
+            key: p.id,
+            'data-enkeep-prompt-item': true,
+            'data-enkeep-prompt-bucket': bucket,
+          },
+          h('button', {
+            type: 'button',
+            'data-enkeep-prompt-main': true,
+            title: p.content,
+            onMouseDown: (e) => e.preventDefault(),
+            onClick: () => onInsert(p),
+          },
+          h('span', { 'data-enkeep-prompt-name': true }, promptText(p)),
+          h('span', { 'data-enkeep-prompt-count': true }, `${p.useCount} 次`)),
+          h('div', { 'data-enkeep-activity-row-actions': true },
+            h('button', {
+              type: 'button',
+              'data-enkeep-row-action': true,
+              'data-enkeep-prompt-action': 'edit',
+              title: '修改提示词',
+              'aria-label': '修改提示词',
+              onMouseDown: (e) => e.preventDefault(),
+              onClick: () => onEdit(p, bucket),
+            }, h(HeaderIcon, { kind: 'rename' })),
+            h('button', {
+              type: 'button',
+              'data-enkeep-row-action': true,
+              'data-enkeep-prompt-action': 'delete',
+              title: '删除提示词',
+              'aria-label': '删除提示词',
+              onMouseDown: (e) => e.preventDefault(),
+              onClick: () => onDelete(p, bucket),
+            }, h(HeaderIcon, { kind: 'delete' }))))
+        }))
+      }
+      return h('div', { 'data-enkeep-prompt-panel': true },
+        h('div', { 'data-enkeep-skill-bar': true, role: 'group', 'aria-label': '提示词范围' },
+          [['all', '全部'], ['global', '全局'], ['project', '当前项目']].map(([value, label]) => h('button', {
+            key: value,
+            type: 'button',
+            'data-enkeep-skill-filter': true,
+            'data-enkeep-prompt-filter': value,
+            'aria-pressed': filter === value ? 'true' : 'false',
+            disabled: value === 'project' && !hasSession,
+            onClick: () => onFilter(value),
+          }, label))),
+        body)
+    }
+
+    /**
+     * PromptEditor — full-area editing surface (the same box the official
+     * settings page and the skill viewer take) for creating or rewriting one
+     * prompt. Scope is only choosable for a new prompt: moving an existing entry
+     * between buckets would silently change who can see it.
+     */
+    function PromptEditor({ draft, error, onChange, onCancel, onSave }) {
+      const bounds = useViewerBounds()
+      const style = bounds
+        ? {
+          left: bounds.left + 'px', top: bounds.top + 'px',
+          width: bounds.width + 'px', height: bounds.height + 'px',
+        }
+        : { left: 0, top: 0, width: '100vw', height: '100vh' }
+      const title = draft.id ? '编辑提示词' : '新增提示词'
+      return h('div', {
+        'data-enkeep-viewer': true,
+        'data-enkeep-editor': true,
+        style,
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': title,
+      },
+      h('div', { 'data-enkeep-viewer-head': true },
+        h('strong', { 'data-enkeep-viewer-title': true }, title),
+        h('span', { 'data-enkeep-viewer-path': true }, draft.bucket === 'project' ? '保存到：当前项目' : '保存到：全局'),
         h('button', {
-          key: p.id, type: 'button', 'data-enkeep-quick-item': true,
-          title: p.content,
-          onMouseDown: (e) => e.preventDefault(),
-          onClick: () => wordStore.insert(p.id),
-        }, promptLabel(p))))
+          type: 'button',
+          'data-enkeep-viewer-close': true,
+          title: '关闭',
+          'aria-label': '关闭',
+          onClick: onCancel,
+        }, '×')),
+      h('div', { 'data-enkeep-viewer-body': true },
+        h('div', { 'data-enkeep-viewer-inner': true },
+          draft.id ? null : h('div', { 'data-enkeep-skill-bar': true, role: 'group', 'aria-label': '保存位置' },
+            [['global', '全局'], ['project', '当前项目']].map(([value, label]) => h('button', {
+              key: value,
+              type: 'button',
+              'data-enkeep-skill-filter': true,
+              'aria-pressed': draft.bucket === value ? 'true' : 'false',
+              disabled: value === 'project' && !draft.canProject,
+              onClick: () => onChange({ bucket: value }),
+            }, label))),
+          h('label', { 'data-enkeep-editor-field': true },
+            h('span', { 'data-enkeep-editor-label': true }, '关键词（可留空，列表里显示正文开头）'),
+            h('input', {
+              type: 'text',
+              'data-enkeep-editor-input': true,
+              value: draft.keyword,
+              placeholder: '例如：代码审查',
+              onChange: (e) => onChange({ keyword: e.target.value }),
+            })),
+          h('label', { 'data-enkeep-editor-field': true },
+            h('span', { 'data-enkeep-editor-label': true }, '正文（点击该行时插入输入框的内容）'),
+            h('textarea', {
+              'data-enkeep-editor-area': true,
+              value: draft.content,
+              rows: 12,
+              placeholder: '把要插入输入框的完整内容写在这里',
+              onChange: (e) => onChange({ content: e.target.value }),
+            })),
+          error ? h('p', { 'data-enkeep-editor-error': true }, error) : null,
+          h('div', { 'data-enkeep-modal-actions': true },
+            h('button', {
+              type: 'button',
+              'data-enkeep-modal-secondary': true,
+              onClick: onCancel,
+            }, '取消'),
+            h('button', {
+              type: 'button',
+              'data-enkeep-modal-primary': true,
+              onClick: onSave,
+            }, '保存')))))
     }
 
     /**
@@ -4247,8 +4535,6 @@ window.__ModuleLoader__.load({
       const itemLimit = Number.isFinite(limitRaw) && limitRaw >= 1 && limitRaw <= 200 ? Math.trunc(limitRaw) : DEFAULT_ITEM_LIMIT
       const dispatchRaw = Number(value.dispatchItemLimit)
       const dispatchLimit = Number.isFinite(dispatchRaw) && dispatchRaw >= 1 && dispatchRaw <= 200 ? Math.trunc(dispatchRaw) : DEFAULT_DISPATCH_LIMIT
-      const qRaw = Number(value.quickPromptCount)
-      const quickN = Number.isFinite(qRaw) ? Math.max(1, Math.min(12, Math.trunc(qRaw))) : 6
       const busy = React.useRef(false)
       // 配置写入串行化：不丢操作（旧实现 busy 时直接 return，快速改两个框
       // 会吞掉后一次），也不并发写同一个配置。
@@ -4349,11 +4635,7 @@ window.__ModuleLoader__.load({
             h('span', null, '显示常用词按钮（输入框右侧）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showSendMode, onChange: (e) => set('showSendModeButtons', e.target.checked) }),
-            h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')),
-          h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            h('span', null, '高频提示词数量（1~12）'),
-            numInput('quickPromptCount', 1, 12, quickN),
-            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '按使用频率显示前 N 个，点击即插入')))
+            h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')))
       }
 
       return h('div', { className: 'ekeep-set-body' },
@@ -4578,25 +4860,20 @@ window.__ModuleLoader__.load({
           inject: () => ({ form, store: wordStore }),
         }, ({ form: f, store: s }) => h(EnkeepSettings, { form: f, store: s }))), 'enkeep: settings')
 
-        // (5) Below-input composer dock: current-session label + quick prompts in
-        // one full-width row prepended above the ENTIRE native stats row (turns /
-        // speed / token / cache-hit / context-ratio stay together as one line).
-        // order:-1 puts our row first in the dock so the native pills + ContextMeter
-        // all wrap to the second line as a unit. Standard props
-        // (useSessions/sessionId/useInput/inputActions) are auto-injected by the
-        // renderer into session-scope slot entries; `form` comes from inject so the
-        // quick row reads quickPromptCount live.
+        // (5) Composer dock: no UI of our own any more (the prompt list moved
+        // into the sidebar as a third tab). The seat stays registered because it
+        // hosts the wordStore inserter that the word panel, the sidebar prompt
+        // tab and the skill rows insert through — and it registers
+        // unconditionally, unlike the word panel which the user can switch off.
+        // Standard props (useInput / inputActions) are auto-injected into
+        // session-scope entries.
         ctx.effect(() => {
           const stopStyle = installCurrentStyle()
-          const stopDock = ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-            name: 'conversation.composer.dock',
+          const stopDock = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+            name: 'conversation.input.dock',
             id: 'enkeep-composer-dock',
             order: -1,
-            inject: () => ({ form }),
           }, (props) => h(ComposerDock, {
-            form: props.form,
-            useSessions: props.useSessions,
-            sessionId: props.sessionId,
             useInput: props.useInput,
             inputActions: props.inputActions,
           })))

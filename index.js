@@ -54,8 +54,6 @@ export const Config = Schema.object({
   dispatchItemLimit: Schema.number().step(1).min(1).max(200).default(10).volatile(),
   // 常用词入口：是否在 composer 显示常用词触发按钮。volatile 便于设置页即时切换。
   showCommonWords: Schema.boolean().default(true).volatile(),
-  // 输入框上方高频提示词快捷按钮显示数量（1~12）。volatile：设置页即时生效。
-  quickPromptCount: Schema.number().step(1).min(1).max(12).default(6).volatile(),
   // composer dock 上的「排队发送 / 插话发送」双按钮。volatile：设置页即时生效。
   showSendModeButtons: Schema.boolean().default(true).volatile(),
 })
@@ -70,9 +68,8 @@ export function apply(ctx, config) {
     const itemLimit = config.activityItemLimit.get()
     const dispatchLimit = config.dispatchItemLimit.get()
     const words = config.showCommonWords.get()
-    const quickN = config.quickPromptCount.get()
     const sendMode = config.showSendModeButtons.get()
-    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s quickPromptCount=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, quickN, sendMode)
+    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, sendMode)
   })
 
   installWordRoutes(ctx)
