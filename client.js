@@ -150,7 +150,7 @@ window.__ModuleLoader__.load({
       '[data-enkeep-new]:disabled{opacity:.45;cursor:default;}',
       '[data-enkeep-new] svg{flex:0 0 auto;}',
       '[data-enkeep-new-label]{overflow:hidden;text-overflow:ellipsis;}',
-      // 上下两段（对话 / 工作区），各带小标题；不再用 tab 切换。
+      // 对话一段常驻；工作区与技能两个低频段合成一个页签区（默认工作区）。
       '[data-enkeep-section]{display:flex;flex-direction:column;gap:2px;min-width:0;',
       'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
       '[data-enkeep-section] + [data-enkeep-section]{margin-top:8px;}',
@@ -159,6 +159,14 @@ window.__ModuleLoader__.load({
       '[data-enkeep-section-head] > span{opacity:.6;font-size:11px;}',
       '[data-enkeep-section-head] strong{font-weight:600;}',
       '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
+      '[data-enkeep-bottom-tabs]{display:flex;align-items:center;gap:2px;min-width:0;}',
+      '[data-enkeep-bottom-tab]{display:flex;align-items:center;gap:4px;border:0;border-radius:6px;',
+      'background:transparent;color:inherit;cursor:pointer;font-size:12px;line-height:1;',
+      'padding:3px 6px;opacity:.6;}',
+      '[data-enkeep-bottom-tab]:hover{background:var(--dsw-alias-bg-layer-3);opacity:.9;}',
+      '[data-enkeep-bottom-tab][data-enkeep-tab-active]{background:var(--dsw-alias-bg-layer-2);',
+      'opacity:1;font-weight:600;}',
+      '[data-enkeep-bottom-tab] > span{font-size:11px;font-weight:400;opacity:.6;}',
       // 技能段：chip 组 + 只读行。行结构与对话行/工作区行同构（背景画在行容器上），
       // 名称与描述共用一行、单行省略，避免长描述把侧栏顶出横向滚动条。
       '[data-enkeep-skill-bar]{display:flex;align-items:center;gap:4px;padding:2px 2px 4px;}',
@@ -179,7 +187,7 @@ window.__ModuleLoader__.load({
       '[data-enkeep-skill-retry]{border:0;background:transparent;cursor:pointer;padding:4px 8px 6px;',
       'font-size:12px;text-align:left;color:var(--dsw-alias-state-danger-primary, #d9534f);opacity:.85;}',
       '[data-enkeep-skill-retry]:hover{text-decoration:underline;}',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section="skills"]{display:none!important;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-skill-panel]{display:none!important;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
       // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
@@ -1843,39 +1851,15 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * SkillsSection — the read-only skill list under the workspace section.
-     * Pure view: filtering, ordering and de-duplication live here; fetching and
-     * insertion are owned by ActivityList, which owns the session id and every
-     * invalidation source.
+     * SkillsPanel — body of the 技能 tab (read-only list).
+     * Bucketing runs in ActivityList because the tab label shows the same
+     * numbers; fetching and insertion are owned by ActivityList too, which holds
+     * the session id and every invalidation source.
      */
-    function SkillsSection({ sessionId, cwd, status, skills, filter, onFilter, onRefresh, onInsert }) {
-      const buckets = React.useMemo(() => {
-        const seen = new Set()
-        const project = []
-        const global = []
-        const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'en')
-        // Two passes so a project skill wins over a same-named global one: the
-        // catalog is not ordered by specificity, so "first one wins" could hide
-        // the project copy behind the global copy and leave the chip under-counted.
-        const accept = (skill, bucket) => {
-          if (!skill || typeof skill.name !== 'string' || skill.name === '') return
-          if (seen.has(skill.name)) return
-          seen.add(skill.name)
-          bucket.push(skill)
-        }
-        skills.forEach((skill) => { if (classifySkill(skill, cwd) === 'project') accept(skill, project) })
-        skills.forEach((skill) => { if (classifySkill(skill, cwd) !== 'project') accept(skill, global) })
-        project.sort(byName)
-        global.sort(byName)
-        return { project, global, all: project.length + global.length }
-      }, [skills, cwd])
+    function SkillsPanel({ hasSession, status, buckets, filter, onFilter, onInsert, onRetry }) {
       const shown = filter === 'project' ? buckets.project
         : filter === 'global' ? buckets.global
           : buckets.project.concat(buckets.global)
-      const count = filter === 'project' ? buckets.project.length
-        : filter === 'global' ? buckets.global.length
-          : buckets.all
-      const hasSession = typeof sessionId === 'string' && sessionId !== ''
       let body
       if (!hasSession) {
         body = h('div', { 'data-enkeep-skill-note': true }, '选择对话后显示技能')
@@ -1883,7 +1867,7 @@ window.__ModuleLoader__.load({
         body = h('div', { 'data-enkeep-skill-note': true }, '正在读取技能…')
       } else if (status === 'failed') {
         body = h('button', {
-          type: 'button', 'data-enkeep-skill-retry': true, onClick: onRefresh,
+          type: 'button', 'data-enkeep-skill-retry': true, onClick: onRetry,
         }, '技能列表读取失败，点击重试')
       } else if (shown.length === 0) {
         body = h('div', { 'data-enkeep-skill-note': true },
@@ -1908,19 +1892,7 @@ window.__ModuleLoader__.load({
       // Without a session there is nothing to load, so report `no-session` even
       // before the fetch effect has had a chance to run.
       const state = hasSession ? status : 'no-session'
-      return h('section', { 'data-enkeep-section': 'skills', 'data-enkeep-skills-state': state },
-        h('div', { 'data-enkeep-section-head': true },
-          h('strong', null, '技能'),
-          h('span', null, count + ' 个'),
-          h('div', { 'data-enkeep-section-actions': true },
-            h('button', {
-              type: 'button',
-              'data-enkeep-activity-action': true,
-              'data-enkeep-skills-refresh': true,
-              title: '刷新技能列表',
-              'aria-label': '刷新技能列表',
-              onClick: onRefresh,
-            }, h(SkillRefreshIcon)))),
+      return h('div', { 'data-enkeep-skill-panel': true, 'data-enkeep-skills-state': state },
         h('div', { 'data-enkeep-skill-bar': true, role: 'group', 'aria-label': '技能范围' },
           [['all', '全部'], ['global', '全局'], ['project', '当前项目']].map(([value, label]) => h('button', {
             key: value,
@@ -1932,8 +1904,34 @@ window.__ModuleLoader__.load({
         body)
     }
 
-    function ActivityList({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
-      // 对话与工作区改为上下两段常驻显示（不再用 tab），选中的工作区只影响新建会话目录。
+    /**
+     * De-duplicated, project-first buckets for the 技能 tab.
+     * Two passes so a project skill wins over a same-named global one: the
+     * catalog is not ordered by specificity, and "first one wins" could hide the
+     * project copy behind the global copy (leaving the 当前项目 chip short).
+     */
+    function buildSkillBuckets(skills, cwd) {
+      const seen = new Set()
+      const project = []
+      const global = []
+      const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'en')
+      const accept = (skill, bucket) => {
+        if (!skill || typeof skill.name !== 'string' || skill.name === '') return
+        if (seen.has(skill.name)) return
+        seen.add(skill.name)
+        bucket.push(skill)
+      }
+      const list = Array.isArray(skills) ? skills : []
+      list.forEach((skill) => { if (classifySkill(skill, cwd) === 'project') accept(skill, project) })
+      list.forEach((skill) => { if (classifySkill(skill, cwd) !== 'project') accept(skill, global) })
+      project.sort(byName)
+      global.sort(byName)
+      return { project, global, all: project.length + global.length }
+    }
+
+    function ActivityList({ form, collapsed, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
+      // 对话常驻一段；工作区与技能两个低频段合并在同一个页签区（默认工作区）。
+      // 选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
       // 外派子树唯一驱动源：selectedId。选中某个助手对话时，它的外派会话以
       // 树形直接挂在该行下面，不再有独立的底部面板。同步 ref 保证同一帧连点
@@ -2203,6 +2201,9 @@ window.__ModuleLoader__.load({
       // Shared with the composer panel: clears this session's cache, then lets
       // every subscriber (this component included) refetch.
       const refreshSkills = () => refreshSkillsCatalog(skillSessionId)
+      // 工作区 / 技能页签：默认工作区（技能是低频段，不占常驻高度）。
+      const [bottomTab, setBottomTab] = React.useState('workspace')
+      const skillBuckets = React.useMemo(() => buildSkillBuckets(skillState.skills, skillCwd), [skillState.skills, skillCwd])
 
       // 工作区 tab：排除派任务目录（固定前缀与 dsh-assistant 约定一致）。
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
@@ -2439,40 +2440,72 @@ window.__ModuleLoader__.load({
                   : null)
             })
               : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
-          // 下段：工作区（排除派任务目录），段标题右侧保留新建工作区与设置入口。
-          h('section', { 'data-enkeep-section': 'workspaces' },
+          // 下段：工作区 / 技能合并成一个页签区（默认工作区），段头即页签条；
+          // 右侧动作随页签切换（工作区：新建 + 设置；技能：刷新）。
+          h('section', { 'data-enkeep-section': 'bottom', 'data-enkeep-bottom-active': bottomTab },
             h('div', { 'data-enkeep-section-head': true },
-              h('strong', null, '工作区'),
-              h('span', null, `${workspaceItems.length} 个`),
+              // 页签是「二选一的分段控件」，不是 ARIA tabs：没有独立的 tabpanel
+              // 容器（工作区页直接是一串行），所以用 aria-pressed 表达选中，
+              // 不伪造 role=tab + aria-selected。
+              h('div', { 'data-enkeep-bottom-tabs': true, role: 'group', 'aria-label': '工作区与技能' },
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-bottom-tab': 'workspace',
+                  'data-enkeep-tab-active': bottomTab === 'workspace' ? true : undefined,
+                  'aria-pressed': bottomTab === 'workspace' ? 'true' : 'false',
+                  onClick: () => setBottomTab('workspace'),
+                }, '工作区', h('span', null, `${workspaceItems.length} 个`)),
+                h('button', {
+                  type: 'button',
+                  'data-enkeep-bottom-tab': 'skills',
+                  'data-enkeep-tab-active': bottomTab === 'skills' ? true : undefined,
+                  'aria-pressed': bottomTab === 'skills' ? 'true' : 'false',
+                  onClick: () => setBottomTab('skills'),
+                }, '技能', h('span', null, `${skillBuckets.all} 个`))),
               h('div', { 'data-enkeep-section-actions': true },
-                h('button', {
-                  type: 'button',
-                  'data-enkeep-activity-action': true,
-                  disabled: busy,
-                  title: '新建工作区',
-                  'aria-label': '新建工作区',
-                  onClick: runAction(addWorkspace),
-                }, h(HeaderIcon, { kind: 'workspace' })),
-                h('button', {
-                  type: 'button',
-                  'data-enkeep-activity-action': true,
-                  disabled: busy,
-                  title: '设置',
-                  'aria-label': '设置',
-                  onClick: runAction(openSettings),
-                }, h(HeaderIcon, { kind: 'settings' })))),
-            workspaceListNode)),
-          // 技能段：与工作区同构的只读列表，默认「全部」；点击行把 `/name ` 插进输入框。
-          h(SkillsSection, {
-            sessionId: skillSessionId,
-            cwd: skillCwd,
-            status: skillState.status,
-            skills: skillState.skills,
-            filter: skillFilter,
-            onFilter: setSkillFilter,
-            onRefresh: refreshSkills,
-            onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
-          }),
+                bottomTab === 'workspace'
+                  ? [
+                    h('button', {
+                      key: 'new-workspace',
+                      type: 'button',
+                      'data-enkeep-activity-action': true,
+                      disabled: busy,
+                      title: '新建工作区',
+                      'aria-label': '新建工作区',
+                      onClick: runAction(addWorkspace),
+                    }, h(HeaderIcon, { kind: 'workspace' })),
+                    h('button', {
+                      key: 'settings',
+                      type: 'button',
+                      'data-enkeep-activity-action': true,
+                      disabled: busy,
+                      title: '设置',
+                      'aria-label': '设置',
+                      onClick: runAction(openSettings),
+                    }, h(HeaderIcon, { kind: 'settings' })),
+                  ]
+                  : h('button', {
+                    type: 'button',
+                    'data-enkeep-activity-action': true,
+                    'data-enkeep-skills-refresh': true,
+                    title: '刷新技能列表',
+                    'aria-label': '刷新技能列表',
+                    onClick: refreshSkills,
+                  }, h(SkillRefreshIcon)))),
+            // 收窄态（rail）下页签条是隐藏的：此时固定显示工作区行的状态点，
+            // 否则停在技能页会把底部整段留空、rail 上一条状态点都看不到。
+            collapsed || bottomTab === 'workspace'
+              ? workspaceListNode
+              // 技能页：与工作区同构的只读列表，点击行把 `/name ` 插进输入框。
+              : h(SkillsPanel, {
+                hasSession: typeof skillSessionId === 'string' && skillSessionId !== '',
+                status: skillState.status,
+                buckets: skillBuckets,
+                filter: skillFilter,
+                onFilter: setSkillFilter,
+                onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
+                onRetry: refreshSkills,
+              }))),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
@@ -3509,6 +3542,7 @@ window.__ModuleLoader__.load({
       },
         h(ActivityList, {
           form,
+          collapsed: !wide,
           useSessions, useSessionStatus, useWorkspaces,
           openSession: actions.openSession,
           newSession: actions.newSession,

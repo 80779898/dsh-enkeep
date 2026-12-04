@@ -171,3 +171,14 @@
 - **问题**：C1 只修了「面板刷新 → 侧栏看得见」，反方向仍然断链——侧栏点「刷新」会清缓存并通知，但词面板的技能页不订阅 `skillCatalog`，只在打开/切页/自身刷新时才取数，因此「面板开着 + 点侧栏刷新」时面板仍显示旧行；`agent-preset/selected`、`plugin-manager/changed` 失效时同样只刷新侧栏。
 - **修复**：`CommonWords` 增加与侧栏对称的订阅 `React.useEffect(() => skillCatalog.subscribe(() => setSkillsRefresh((n) => n + 1)), [])`。任一侧清缓存（含事件失效）都会让另一侧重新取数，两处不再可能显示不同列表。
 - **验收**：无头 Edge，`#/session/<id>`，面板停在技能页时点侧栏刷新——`/api/skills/list` 计数 +2（侧栏 1 次 + 面板 1 次），面板行数保持 19、首行 `/code-review` 不变，`pageerror` 空；`node --check client.js` = 0。
+
+## 修订十四：工作区与技能合并为页签（默认工作区）
+
+- 触发：用户「这两个用的比较少，这两个用 tab 叠起来；默认显示工作区」。
+- 结构：对话段保持常驻；工作区与技能合并成同一个 `[data-enkeep-section="bottom"]` 页签区，段头变成页签条 `[data-enkeep-bottom-tabs]`，两个页签各自带计数（`工作区 17 个` / `技能 15 个`），当前页签有 `data-enkeep-tab-active` 与 `aria-selected`。段头右侧动作随页签切换：工作区页给「新建工作区 / 设置」，技能页给「刷新技能列表」。
+- 拆分：`SkillsSection` 改为 `SkillsPanel`，只渲染 chip 行 + 状态体（根挂 `[data-enkeep-skill-panel]`），标题与刷新键上移到页签条；去重与分桶抽成模块级 `buildSkillBuckets(skills, cwd)`，页签计数与面板共用同一结果（`React.useMemo` 在 `ActivityList` 里算一次）。
+- 取舍：不做「记住上次页签」的持久化——默认工作区是明确要求，记上次页签会让默认值形同虚设；也不做技能页懒加载，页签要显示计数就需要数据，缓存命中后成本可忽略。
+- 收窄态：段头（页签条）与技能面板一起隐藏，只留工作区行的状态点；展开后页签回到进入收窄前的选择。
+- 验证（无头 Edge，安装副本镜像源码后还原）：默认 `active:"workspace"`、工作区 17 行、无技能面板；点「技能」→ `active:"skills"`、技能面板 `ready`、15 行、动作变「刷新技能列表」、工作区行 0；切「当前项目」→ 1 行；切回工作区 → 17 行、技能面板卸载；收窄 → 段头 `display:none`、技能面板不存在；展开 → 回到工作区；`scrollWidth 268 == clientWidth 268`；`pageerror` 与 console error 均为空；`node --check client.js` 退出码 0。
+- 审核修复（同日）：①恢复 `[data-enkeep-section-head] strong{font-weight:600;}`（页签化时误删，导致「对话」标题从 600 变 700）；②页签不再伪装 ARIA tabs——`role=tablist/tab` + `aria-selected` 改为 `role=group` + `aria-pressed`（没有独立 tabpanel 容器，不做假关联），并删掉与可见文字重复的 `title`；③`ActivityList` 新增 `collapsed` 入参，收窄态固定渲染工作区行，避免停在技能页收起后 rail 上一条状态点都看不到（展开后仍回到原页签）。
+- 复验：`convStrongWeight=600`；页签 `role=null`、容器 `role=group`、`aria-pressed` 随页签正确切换；停在技能页收窄 → 工作区行 17 条、技能面板不渲染，展开 → 回到技能页 15 行；`pageerror`/console error 空；`node --check` 0。
