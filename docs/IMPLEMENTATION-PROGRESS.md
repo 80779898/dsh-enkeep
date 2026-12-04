@@ -148,3 +148,26 @@
   - 官方模式：我们的整块卸载、官方面板行恢复、切换键「Enkeep 左栏」；切回正常；刷新后仍 Enkeep。
   - 当前工作区：初始标记 `dsh-enkeep`；选中 `enkeep_ai` 的助手对话并点开其外派会话后，标记仍停在 `enkeep_ai`（修复前会跳走）。
   - `pageerror` / console error 均为空。
+
+## 修订十三：技能段评审问题修复（code-review 后）
+
+- 触发：用户「按照你的建议修复，修复后审核」。上一轮评审结论为「不通过」，含 1 个 Critical、1 个 Important、若干 Minor。
+- **C1（Critical）词面板刷新被缓存吞掉**：词面板「↻ 刷新」只 bump 本地计数器，`skillCatalog.fetch` 命中缓存直接返回；唯一清缓存的 `refreshSkills` 只服务侧栏，面板首次加载后再也看不到新技能。
+  - 修复：抽出模块级 `refreshSkillsCatalog(sessionId)`（`skillCatalog.clear` + `notify`），侧栏 `refreshSkills` 与词面板刷新键共用；词面板在 `view === 'skills'` 打开时先 `skillCatalog.clear(sessionId)`，把「打开面板」也当成一次真实取数。
+- **I1（Important）文档与实现矛盾**：`docs/DETAIL.md` 写了「面板打开时技能段让位」，但方案 §9 明确不做、代码也没有该逻辑。已改为「两个独立展示面，共用同一份官方目录」。
+- **M1 跨会话陈旧行**：`skillState` 增加 `sessionId` 字段，只有同一会话才保留旧行；切换会话立即回到 `loading` 空态，不会用新 `cwd` 去分类上一会话的技能。
+- **M2 同名去重项目优先**：`SkillsSection` 的 `useMemo` 改两遍扫描（先收项目、再收全局），避免同名时全局版本覆盖项目版本导致「当前项目」少算。
+- **M3 重连失效**：失效事件补 `connection/reset`。
+- **Nit-1**：删除 `const skillContent = skillContentOf` 别名，`findSkillPrompt` / `insertSkill` / `favoriteSkill` 直接用 `skillContentOf`。
+- **Nit-2**：无会话时 `data-enkeep-skills-state` 恒为 `no-session`（不再首帧显示 `loading`）。
+- **未采纳 M4（单飞）**：两个展示面各自持有 AbortController，共享 in-flight Promise 会让一方 abort 拖垮另一方，收益（省一次本地 RPC）不抵风险，保持各自取数。
+- 验证（无头 Edge，真实后端，`#/session/<id>` 路由；安装副本镜像源码后还原）：
+  - 侧栏「刷新」→ `/api/skills/list` 请求 +1（修复前为 0），列表仍 15 条、状态 `ready`。
+  - 词面板打开到技能页 → 请求 +1；再点面板「↻ 刷新」→ 请求 +1（同时通知侧栏刷新，故共 2 次，属预期）。
+  - `pageerror` / console error 均为空；`node --check client.js`、`index.js` 退出码 0。
+
+### 补充：另一方向的对齐（同一次审核后自查发现）
+
+- **问题**：C1 只修了「面板刷新 → 侧栏看得见」，反方向仍然断链——侧栏点「刷新」会清缓存并通知，但词面板的技能页不订阅 `skillCatalog`，只在打开/切页/自身刷新时才取数，因此「面板开着 + 点侧栏刷新」时面板仍显示旧行；`agent-preset/selected`、`plugin-manager/changed` 失效时同样只刷新侧栏。
+- **修复**：`CommonWords` 增加与侧栏对称的订阅 `React.useEffect(() => skillCatalog.subscribe(() => setSkillsRefresh((n) => n + 1)), [])`。任一侧清缓存（含事件失效）都会让另一侧重新取数，两处不再可能显示不同列表。
+- **验收**：无头 Edge，`#/session/<id>`，面板停在技能页时点侧栏刷新——`/api/skills/list` 计数 +2（侧栏 1 次 + 面板 1 次），面板行数保持 19、首行 `/code-review` 不变，`pageerror` 空；`node --check client.js` = 0。

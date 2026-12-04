@@ -159,6 +159,27 @@ window.__ModuleLoader__.load({
       '[data-enkeep-section-head] > span{opacity:.6;font-size:11px;}',
       '[data-enkeep-section-head] strong{font-weight:600;}',
       '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
+      // 技能段：chip 组 + 只读行。行结构与对话行/工作区行同构（背景画在行容器上），
+      // 名称与描述共用一行、单行省略，避免长描述把侧栏顶出横向滚动条。
+      '[data-enkeep-skill-bar]{display:flex;align-items:center;gap:4px;padding:2px 2px 4px;}',
+      '[data-enkeep-skill-filter]{border:1px solid transparent;background:transparent;color:inherit;',
+      'cursor:pointer;font-size:11px;line-height:1;padding:4px 8px;border-radius:999px;opacity:.65;}',
+      '[data-enkeep-skill-filter]:hover{background:var(--dsw-alias-bg-layer-3);opacity:.9;}',
+      '[data-enkeep-skill-filter][aria-pressed="true"]{background:var(--dsw-alias-bg-layer-2);',
+      'border-color:var(--dsw-alias-border-l3);opacity:1;font-weight:600;}',
+      '[data-enkeep-skill-item]{display:flex;align-items:center;width:100%;box-sizing:border-box;border-radius:6px;}',
+      '[data-enkeep-skill-item]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-skill-main]{display:flex;align-items:baseline;gap:8px;flex:1 1 auto;min-width:0;',
+      'border:0;border-radius:6px;padding:5px 8px;background:transparent;color:inherit;cursor:pointer;',
+      'font-size:12px;text-align:left;}',
+      '[data-enkeep-skill-name]{flex:0 0 auto;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-skill-desc]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;',
+      'white-space:nowrap;font-size:11px;opacity:.6;}',
+      '[data-enkeep-skill-note]{padding:4px 8px 6px;font-size:12px;opacity:.6;}',
+      '[data-enkeep-skill-retry]{border:0;background:transparent;cursor:pointer;padding:4px 8px 6px;',
+      'font-size:12px;text-align:left;color:var(--dsw-alias-state-danger-primary, #d9534f);opacity:.85;}',
+      '[data-enkeep-skill-retry]:hover{text-decoration:underline;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section="skills"]{display:none!important;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
       // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
@@ -1810,6 +1831,107 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Tiny inline refresh glyph — HeaderIcon has no refresh kind. */
+    function SkillRefreshIcon() {
+      return h('svg', {
+        width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: false,
+      },
+        h('path', { d: 'M13.2 8a5.2 5.2 0 1 1-1.7-3.9' }),
+        h('path', { d: 'M13.4 2.9v3.6h-3.6' }))
+    }
+
+    /**
+     * SkillsSection — the read-only skill list under the workspace section.
+     * Pure view: filtering, ordering and de-duplication live here; fetching and
+     * insertion are owned by ActivityList, which owns the session id and every
+     * invalidation source.
+     */
+    function SkillsSection({ sessionId, cwd, status, skills, filter, onFilter, onRefresh, onInsert }) {
+      const buckets = React.useMemo(() => {
+        const seen = new Set()
+        const project = []
+        const global = []
+        const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'en')
+        // Two passes so a project skill wins over a same-named global one: the
+        // catalog is not ordered by specificity, so "first one wins" could hide
+        // the project copy behind the global copy and leave the chip under-counted.
+        const accept = (skill, bucket) => {
+          if (!skill || typeof skill.name !== 'string' || skill.name === '') return
+          if (seen.has(skill.name)) return
+          seen.add(skill.name)
+          bucket.push(skill)
+        }
+        skills.forEach((skill) => { if (classifySkill(skill, cwd) === 'project') accept(skill, project) })
+        skills.forEach((skill) => { if (classifySkill(skill, cwd) !== 'project') accept(skill, global) })
+        project.sort(byName)
+        global.sort(byName)
+        return { project, global, all: project.length + global.length }
+      }, [skills, cwd])
+      const shown = filter === 'project' ? buckets.project
+        : filter === 'global' ? buckets.global
+          : buckets.project.concat(buckets.global)
+      const count = filter === 'project' ? buckets.project.length
+        : filter === 'global' ? buckets.global.length
+          : buckets.all
+      const hasSession = typeof sessionId === 'string' && sessionId !== ''
+      let body
+      if (!hasSession) {
+        body = h('div', { 'data-enkeep-skill-note': true }, '选择对话后显示技能')
+      } else if (status === 'loading') {
+        body = h('div', { 'data-enkeep-skill-note': true }, '正在读取技能…')
+      } else if (status === 'failed') {
+        body = h('button', {
+          type: 'button', 'data-enkeep-skill-retry': true, onClick: onRefresh,
+        }, '技能列表读取失败，点击重试')
+      } else if (shown.length === 0) {
+        body = h('div', { 'data-enkeep-skill-note': true },
+          filter === 'project' ? '当前对话没有项目技能'
+            : filter === 'global' ? '当前对话没有全局技能'
+              : '当前对话没有可用技能')
+      } else {
+        body = h('div', { 'data-enkeep-skill-list': true }, shown.map((skill) => {
+          const description = typeof skill.description === 'string' ? skill.description : ''
+          const whenToUse = typeof skill.whenToUse === 'string' ? skill.whenToUse : ''
+          const title = '/' + skill.name + (description !== '' ? ' — ' + description : '') +
+            (whenToUse !== '' ? ' · ' + whenToUse : '')
+          return h('div', { key: skill.name, 'data-enkeep-skill-item': true },
+            h('button', {
+              type: 'button', 'data-enkeep-skill-main': true, title,
+              onClick: () => onInsert(skill.name),
+            },
+              h('span', { 'data-enkeep-skill-name': true }, '/' + skill.name),
+              description !== '' ? h('span', { 'data-enkeep-skill-desc': true }, description) : null))
+        }))
+      }
+      // Without a session there is nothing to load, so report `no-session` even
+      // before the fetch effect has had a chance to run.
+      const state = hasSession ? status : 'no-session'
+      return h('section', { 'data-enkeep-section': 'skills', 'data-enkeep-skills-state': state },
+        h('div', { 'data-enkeep-section-head': true },
+          h('strong', null, '技能'),
+          h('span', null, count + ' 个'),
+          h('div', { 'data-enkeep-section-actions': true },
+            h('button', {
+              type: 'button',
+              'data-enkeep-activity-action': true,
+              'data-enkeep-skills-refresh': true,
+              title: '刷新技能列表',
+              'aria-label': '刷新技能列表',
+              onClick: onRefresh,
+            }, h(SkillRefreshIcon)))),
+        h('div', { 'data-enkeep-skill-bar': true, role: 'group', 'aria-label': '技能范围' },
+          [['all', '全部'], ['global', '全局'], ['project', '当前项目']].map(([value, label]) => h('button', {
+            key: value,
+            type: 'button',
+            'data-enkeep-skill-filter': value,
+            'aria-pressed': filter === value ? 'true' : 'false',
+            onClick: () => onFilter(value),
+          }, label))),
+        body)
+    }
+
     function ActivityList({ form, openSession, newSession, addWorkspace, openSettings, pinSession, unpinSession, archiveSession, renameSession, deleteWorkspace, useSessions, useSessionStatus, useWorkspaces }) {
       // 对话与工作区改为上下两段常驻显示（不再用 tab），选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
@@ -2040,6 +2162,47 @@ window.__ModuleLoader__.load({
       // 传有序数组而非 Set：置顶区排序需要「最近置顶在最上」的顺序信息。
       const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinned, itemLimit, activeDerived)
       const items = groups.conversations
+
+      // 技能段：数据来自官方会话级 RPC（与输入框 `/` 选择器同一份集合）。
+      // 只跟随「当前会话」变化；缓存与事件失效由模块级 skillCatalog 管理。
+      const skillSessionId = groups.current
+      const skillCwd = typeof useSessions === 'function'
+        ? useSessions((s) => (skillSessionId ? s.byId[skillSessionId]?.cwd : void 0))
+        : void 0
+      const [skillFilter, setSkillFilter] = React.useState('all')
+      const [skillReload, setSkillReload] = React.useState(0)
+      // `sessionId` is stored with the rows so a session switch can tell "these
+      // rows belong to the old conversation" from "these rows are this one's".
+      const [skillState, setSkillState] = React.useState({ sessionId: null, status: 'loading', skills: [] })
+      React.useEffect(() => {
+        if (!skillSessionId) {
+          setSkillState({ sessionId: null, status: 'no-session', skills: [] })
+          return undefined
+        }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+        let alive = true
+        // Keep already-rendered rows only when they belong to this very session;
+        // carrying the previous conversation's rows over would classify them
+        // against the new cwd for a frame.
+        setSkillState((prev) => (
+          prev.sessionId === skillSessionId && prev.skills.length > 0
+            ? prev
+            : { sessionId: skillSessionId, status: 'loading', skills: [] }
+        ))
+        skillCatalog.fetch(skillSessionId, ctrl ? ctrl.signal : undefined).then((result) => {
+          if (!alive) return
+          setSkillState({
+            sessionId: skillSessionId,
+            status: result.failed ? 'failed' : 'ready',
+            skills: result.skills,
+          })
+        })
+        return () => { alive = false; if (ctrl) ctrl.abort() }
+      }, [skillSessionId, skillReload])
+      React.useEffect(() => skillCatalog.subscribe(() => setSkillReload((n) => n + 1)), [])
+      // Shared with the composer panel: clears this session's cache, then lets
+      // every subscriber (this component included) refetch.
+      const refreshSkills = () => refreshSkillsCatalog(skillSessionId)
 
       // 工作区 tab：排除派任务目录（固定前缀与 dsh-assistant 约定一致）。
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
@@ -2299,6 +2462,17 @@ window.__ModuleLoader__.load({
                   onClick: runAction(openSettings),
                 }, h(HeaderIcon, { kind: 'settings' })))),
             workspaceListNode)),
+          // 技能段：与工作区同构的只读列表，默认「全部」；点击行把 `/name ` 插进输入框。
+          h(SkillsSection, {
+            sessionId: skillSessionId,
+            cwd: skillCwd,
+            status: skillState.status,
+            skills: skillState.skills,
+            filter: skillFilter,
+            onFilter: setSkillFilter,
+            onRefresh: refreshSkills,
+            onInsert: (name) => wordStore.insertContent(skillContentOf(name)),
+          }),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
         portalToBody(confirmArchive ? h('div', { 'data-enkeep-modal-mask': true, onClick: () => setConfirmArchive(null) },
@@ -2711,32 +2885,108 @@ window.__ModuleLoader__.load({
     const wordStore = createWordStore()
     const derivedActivityStore = createDerivedActivityStore()
 
-    // --- Skill quick-pick: read-only fetch of installed skills -------------
-    // All logic lives in enkeep itself (no skill-picker plugin, no fork). The
-    // host route is GET /dsh-enkeep-skills?cwd=… behind a custom header.
-    const SKILLS_URL = '/dsh-enkeep-skills'
-    const SKILLS_HEADER = 'x-dsh-enkeep-skills'
-    /**
-     * Fetch the skill list once. `signal` cancels an in-flight request so a
-     * closing/unmounting panel never writes state. Returns [] on any failure —
-     * skills are an additive convenience, never a blocker for common words.
-     */
-    async function fetchSkills(cwd, signal) {
-      try {
-        const q = typeof cwd === 'string' && cwd !== '' ? ('?cwd=' + encodeURIComponent(cwd)) : ''
-        const res = await fetch(SKILLS_URL + q, {
-          headers: { [SKILLS_HEADER]: '1' },
-          signal,
+    // --- Skill catalog: official session-scoped RPC -------------------------
+    // One source for both surfaces (sidebar section + composer word panel).
+    // The old host route GET /dsh-enkeep-skills only scanned the on-disk roots,
+    // so it could not see bundled skills; `ctx.remote.skills.list` returns the
+    // exact set the official `/` picker shows for one Session.
+    const skillCache = new Map()
+    const skillListeners = new Set()
+    const skillCatalog = {
+      // The inner `remote.skills` service, captured inside the plugin fiber.
+      // Cordis guards service property reads against the *calling* fiber, and
+      // React effects run outside ours, so the nested service is resolved once
+      // at activation and reused (`ctx.remote.skills` needs its own inject
+      // declaration, mirroring the official skill plugin).
+      api: null,
+      setApi(api) { this.api = api || null; skillCache.clear() },
+      /** Drop cached entries without notifying (session switch path). */
+      clear(sessionId) {
+        if (typeof sessionId === 'string' && sessionId !== '') skillCache.delete(sessionId)
+        else skillCache.clear()
+      },
+      /** Drop everything and tell subscribers to refetch (event path). */
+      invalidate() {
+        skillCache.clear()
+        this.notify()
+      },
+      /** Tell subscribers the catalog is stale; the cache is left untouched. */
+      notify() {
+        skillListeners.forEach((listener) => {
+          try { listener() } catch (error) { console.warn('[enkeep] skill listener failed', error) }
         })
-        if (!res || !res.ok) return []
-        const data = await res.json()
-        if (!data || data.ok !== true || !Array.isArray(data.skills)) return []
-        return data.skills.filter((s) => s && typeof s.name === 'string' && s.name !== '')
-      } catch (err) {
-        if (err && err.name === 'AbortError') return []
-        console.warn('[enkeep] fetch skills failed', err)
-        return []
-      }
+      },
+      subscribe(listener) {
+        if (typeof listener !== 'function') return () => {}
+        skillListeners.add(listener)
+        return () => { skillListeners.delete(listener) }
+      },
+      /**
+       * Fetch one session's user-invocable skills. Returns `{ skills, failed }`:
+       * `failed` is reserved for real breakage — an aborted request or an empty
+       * session id is "no answer", never an error banner.
+       */
+      async fetch(sessionId, signal) {
+        const id = typeof sessionId === 'string' ? sessionId : ''
+        if (id === '') return { skills: [], failed: false }
+        const cached = skillCache.get(id)
+        if (cached) return { skills: cached, failed: false }
+        try {
+          const api = this.api
+          if (!api || typeof api.list !== 'function') return { skills: [], failed: true }
+          const result = await api.list({ sessionId: id }, signal)
+          if (!result || result.ok !== true) return { skills: [], failed: true }
+          const list = result.value && result.value.skills
+          if (!Array.isArray(list)) return { skills: [], failed: true }
+          const skills = list.filter((s) => s && typeof s.name === 'string' && s.name !== '')
+          skillCache.set(id, skills)
+          return { skills, failed: false }
+        } catch (error) {
+          if ((error && error.name === 'AbortError') || (signal && signal.aborted)) {
+            return { skills: [], failed: false }
+          }
+          console.warn('[enkeep] fetch skills failed', error)
+          return { skills: [], failed: true }
+        }
+      },
+    }
+
+    /**
+     * The single "show me the current list" gesture, shared by both surfaces.
+     * Dropping only this session's entry (and notifying) keeps the sidebar and
+     * the composer panel from drifting apart — before this existed, the sidebar
+     * cleared the cache on refresh while the panel silently read it back, so the
+     * panel's refresh button did nothing.
+     */
+    function refreshSkillsCatalog(sessionId) {
+      skillCatalog.clear(sessionId)
+      skillCatalog.notify()
+    }
+
+    /** `/` picker gesture: slash + name + one space delimits the command. */
+    const skillContentOf = (name) => '/' + name + ' '
+
+    const normalizeSkillPath = (value) => String(value == null ? '' : value)
+      .replace(/\\/g, '/')
+      .replace(/\/+/g, '/')
+      .replace(/\/$/, '')
+      .toLowerCase()
+
+    /**
+     * Project skills are the ones whose SKILL.md lives inside the current
+     * workspace (`<cwd>/.dsh/skills` or `<cwd>/.agents/skills`). Everything else
+     * — user-global roots, other projects, bundled skills without a path — is
+     * global. Case-insensitive, separator-agnostic.
+     */
+    function classifySkill(skill, cwd) {
+      const file = skill && typeof skill.path === 'string' ? skill.path : ''
+      if (file === '') return 'global'
+      const base = normalizeSkillPath(cwd)
+      if (base === '') return 'global'
+      const target = normalizeSkillPath(file)
+      return target.startsWith(base + '/.dsh/skills') || target.startsWith(base + '/.agents/skills')
+        ? 'project'
+        : 'global'
     }
 
     // Subscribe helper: prefer React's native external-store hook when available;
@@ -2832,18 +3082,26 @@ window.__ModuleLoader__.load({
         })
       }, [inputActions])
 
+      // Mirror of the sidebar's subscription: whoever drops the cache (the other
+      // surface's refresh, or an agent-preset/plugin change) also refreshes an
+      // already-open skill tab, so the two surfaces cannot show different lists.
+      React.useEffect(() => skillCatalog.subscribe(() => setSkillsRefresh((n) => n + 1)), [])
+
       // Load skills only while the panel is open on the skill tab. Abort on
-      // close/tab-switch/cwd change so a late response never updates state.
+      // close/tab-switch/session change so a late response never updates state.
       React.useEffect(() => {
         if (!open || view !== 'skills') return undefined
+        // Opening the panel is the user's "show me what is there now" gesture,
+        // so the shared cache must not answer it with a stale list.
+        if (typeof sessionId === 'string' && sessionId !== '') skillCatalog.clear(sessionId)
         const ctrl = typeof AbortController === 'function' ? new AbortController() : null
         let alive = true
         setSkillsLoading(true)
-        fetchSkills(cwd, ctrl ? ctrl.signal : undefined).then((list) => {
-          if (alive) setSkills(list)
+        skillCatalog.fetch(sessionId, ctrl ? ctrl.signal : undefined).then((result) => {
+          if (alive) setSkills(result.skills)
         }).finally(() => { if (alive) setSkillsLoading(false) })
         return () => { alive = false; if (ctrl) ctrl.abort() }
-      }, [open, view, cwd, skillsRefresh])
+      }, [open, view, sessionId, skillsRefresh])
 
       // Panel positioning: read composer card rect, write ONLY panel's own style.
       const rootRef = React.useRef(null)
@@ -2905,9 +3163,8 @@ window.__ModuleLoader__.load({
       // A skill is "favorited" once a v2 prompt with content '/name ' exists.
       // The trailing space mirrors the official picker: it delimits the gesture
       // so typing immediately after the chip never merges into the skill name.
-      const skillContent = (name) => '/' + name + ' '
       const findSkillPrompt = (name) => {
-        const content = skillContent(name)
+        const content = skillContentOf(name)
         return state.global.find((p) => p.content === content) ||
           Object.values(state.projects).flat().find((p) => p.content === content)
       }
@@ -2918,11 +3175,11 @@ window.__ModuleLoader__.load({
       const insertSkill = (name) => {
         const found = findSkillPrompt(name)
         if (found) wordStore.insert(found.id)
-        else wordStore.insertContent(skillContent(name))
+        else wordStore.insertContent(skillContentOf(name))
       }
       const favoriteSkill = (name) => {
         if (isSkillFavorited(name)) return
-        wordStore.upsert({ keyword: name, content: skillContent(name), useCount: 0 },
+        wordStore.upsert({ keyword: name, content: skillContentOf(name), useCount: 0 },
           state.mode === 'global' ? 'global' : 'project', projectKey)
       }
 
@@ -3000,7 +3257,7 @@ window.__ModuleLoader__.load({
             }, '＋ 添加') : null) : h('button', {
               type: 'button', className: 'ekeep-w-add',
               onMouseDown: (e) => e.preventDefault(),
-              onClick: () => setSkillsRefresh((n) => n + 1),
+              onClick: () => { refreshSkillsCatalog(sessionId); setSkillsRefresh((n) => n + 1) },
             }, '↻ 刷新'),
             h('div', { className: 'ekeep-w-views', role: 'group', 'aria-label': '面板分区' },
               [['words', '常用词'], ['skills', '技能']].map(([value, label]) => h('button', {
@@ -3568,9 +3825,37 @@ window.__ModuleLoader__.load({
     return {
       // Service names taken from the client context (not package names — those
       // belong in dsh.client.inject). 'layout' is acquired lazily via ctx.inject.
-      inject: ['slots', 'configForms', 'conversation', 'sessions'],
+      inject: ['slots', 'configForms', 'conversation', 'sessions', 'remote', 'remote.skills'],
       apply(ctx) {
+
         const form = ctx.configForms.get(NAMESPACE)
+
+        // (0) Skill catalog source + event-driven invalidation. Both `remote`
+        // and `remote.skills` are declared in `inject` above (the official
+        // skill plugin declares the same pair); Cordis resolves the property
+        // against the fiber that reads it, so the nested service is captured
+        // here once and the React surfaces only ever touch the captured object.
+        skillCatalog.setApi(ctx.remote && ctx.remote.skills)
+        ctx.effect(() => () => skillCatalog.setApi(null), 'enkeep: skills-source')
+        ctx.effect(() => {
+          const offs = []
+          const on = (event) => {
+            try {
+              if (typeof ctx.on === 'function') {
+                const off = ctx.on(event, () => skillCatalog.invalidate())
+                if (typeof off === 'function') offs.push(off)
+              }
+            } catch (error) {
+              console.warn('[enkeep] skill invalidation subscribe failed:', event, error)
+            }
+          }
+          on('agent-preset/selected')
+          on('plugin-manager/changed')
+          // A reconnect can land on a different skill set; the cached lists from
+          // the previous connection must not survive it.
+          on('connection/reset')
+          return () => offs.forEach((off) => { try { off() } catch (error) { /* ignore */ } })
+        }, 'enkeep: skills-invalidation')
 
         // (1) Chat width: insert/remove a <style> tag that overrides the
         // conversation body variable directly (stable selector, no hash).
