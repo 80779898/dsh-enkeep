@@ -446,14 +446,24 @@ window.__ModuleLoader__.load({
       '[data-enkeep-skill-item]:hover [data-enkeep-activity-row-actions],',
       '[data-enkeep-skill-item]:focus-within [data-enkeep-activity-row-actions]{display:inline-flex;}',
       '[data-enkeep-icon-text]{font-size:12px;line-height:1;opacity:.7;}',
-      // 查看技能：宽弹窗 + 可滚动正文；markdown 渲染失败时退化为 <pre>。
-      '[data-enkeep-modal][data-enkeep-modal-wide]{width:min(560px,calc(100vw - 32px));}',
-      '[data-enkeep-modal-head]{display:flex;align-items:center;justify-content:space-between;gap:8px;}',
-      '[data-enkeep-modal-head] strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '[data-enkeep-modal-close]{border:0;background:transparent;color:inherit;cursor:pointer;',
-      'width:22px;height:22px;border-radius:5px;font-size:16px;line-height:1;padding:0;',
-      'display:inline-flex;align-items:center;justify-content:center;opacity:.7;}',
-      '[data-enkeep-modal-close]:hover{background:var(--dsw-alias-bg-layer-3);opacity:1;}',
+      // 查看技能：整块盖住右侧聊天区（与官方设置页同一形态——设置页也是替换
+      // 中栏而不是弹小窗）；边界由布局的 _centerCol 实测，左栏依旧可操作。
+      '[data-enkeep-viewer]{position:fixed;z-index:1000;display:flex;flex-direction:column;',
+      'box-sizing:border-box;background:var(--dsw-alias-bg-base, #fff);',
+      'border-left:1px solid var(--dsw-alias-border-l3);box-shadow:-10px 0 30px rgba(0,0,0,.06);}',
+      '[data-enkeep-viewer-head]{flex:0 0 auto;display:flex;align-items:center;gap:12px;',
+      'height:48px;box-sizing:border-box;padding:0 20px;',
+      'border-bottom:1px solid var(--dsw-alias-border-l3);}',
+      '[data-enkeep-viewer-title]{font-size:14px;font-weight:600;white-space:nowrap;}',
+      '[data-enkeep-viewer-path]{flex:1 1 auto;min-width:0;font-size:12px;opacity:.6;',
+      'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+      'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}',
+      '[data-enkeep-viewer-close]{flex:0 0 auto;border:0;background:transparent;color:inherit;',
+      'cursor:pointer;width:28px;height:28px;border-radius:6px;font-size:18px;line-height:1;',
+      'padding:0;display:inline-flex;align-items:center;justify-content:center;opacity:.65;}',
+      '[data-enkeep-viewer-close]:hover{background:var(--dsw-alias-bg-layer-3);opacity:1;}',
+      '[data-enkeep-viewer-body]{flex:1 1 auto;min-height:0;overflow:auto;padding:28px 32px 48px;}',
+      '[data-enkeep-viewer-inner]{max-width:760px;margin:0 auto;font-size:14px;line-height:1.75;}',
       '[data-enkeep-modal-path]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;',
       'font-size:11px;line-height:1.5;opacity:.65;word-break:break-all;}',
       '[data-enkeep-modal-note]{font-size:12px;opacity:.75;}',
@@ -463,7 +473,6 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-state-error-primary, #d54941);',
       'border-color:var(--dsw-alias-state-error-primary, #d54941);color:#fff;}',
       '[data-enkeep-modal-actions] button:disabled{opacity:.5;cursor:default;}',
-      '[data-enkeep-skill-view-body]{max-height:60vh;overflow:auto;font-size:13px;line-height:1.65;}',
       '[data-enkeep-skill-view-note]{font-size:12px;opacity:.7;}',
       '[data-enkeep-skill-view-raw]{margin:0;font-size:12px;white-space:pre-wrap;word-break:break-word;}',
       // 复制反馈：贴侧栏底部浮出，不打断输入、不弹窗。
@@ -1986,6 +1995,80 @@ window.__ModuleLoader__.load({
      * numbers; fetching and insertion are owned by ActivityList too, which holds
      * the session id and every invalidation source.
      */
+    /**
+     * Bounds of the layout's centre column. The official settings page owns
+     * exactly this box (it replaces the chat column instead of floating a
+     * dialog), so the skill viewer reuses it to feel native: the sidebar stays
+     * clickable while the detail surface covers the whole right side.
+     */
+    const measureCenterColumn = () => {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return null
+      const column = document.querySelector('[class*="_centerCol"]')
+      const rect = column ? column.getBoundingClientRect() : null
+      if (rect && rect.width > 0 && rect.height > 0) {
+        return {
+          left: Math.round(rect.left), top: Math.round(rect.top),
+          width: Math.round(rect.width), height: Math.round(rect.height),
+        }
+      }
+      return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+    }
+
+    function SkillViewer({ skill, state, onClose }) {
+      const [bounds, setBounds] = React.useState(measureCenterColumn)
+      React.useEffect(() => {
+        const sync = () => setBounds(measureCenterColumn())
+        window.addEventListener('resize', sync)
+        // The centre column also moves when the sidebar collapses, which is a
+        // layout change rather than a window resize — observe its box too.
+        const column = typeof document !== 'undefined' ? document.querySelector('[class*="_centerCol"]') : null
+        const observer = column && typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
+        if (observer && column) observer.observe(column)
+        return () => {
+          window.removeEventListener('resize', sync)
+          if (observer) observer.disconnect()
+        }
+      }, [])
+      const style = bounds
+        ? {
+          left: bounds.left + 'px', top: bounds.top + 'px',
+          width: bounds.width + 'px', height: bounds.height + 'px',
+        }
+        : { left: 0, top: 0, width: '100vw', height: '100vh' }
+      let body
+      if (state.status === 'loading') {
+        body = h('p', { 'data-enkeep-skill-view-note': true, style: { margin: 0 } }, '正在读取…')
+      } else if (state.status === 'failed') {
+        body = h('p', { 'data-enkeep-modal-error': true, style: { margin: 0 } }, '读取失败：' + state.error)
+      } else {
+        body = h('div', null,
+          h(MarkdownBoundary, {
+            component: MarkdownText,
+            fallback: h('pre', { 'data-enkeep-skill-view-raw': true }, state.body),
+          }, MarkdownText ? h(MarkdownText, { text: state.body }) : null),
+          state.truncated ? h('p', { 'data-enkeep-skill-view-note': true }, '内容过长，仅显示前 512 KB。') : null)
+      }
+      return h('div', {
+        'data-enkeep-viewer': true,
+        style,
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': '技能详情：' + skill.name,
+      },
+      h('div', { 'data-enkeep-viewer-head': true },
+        h('strong', { 'data-enkeep-viewer-title': true }, '/' + skill.name),
+        h('span', { 'data-enkeep-viewer-path': true, title: skill.path }, skill.path || '（无文件路径）'),
+        h('button', {
+          type: 'button',
+          'data-enkeep-viewer-close': true,
+          title: '关闭',
+          'aria-label': '关闭',
+          onClick: onClose,
+        }, '×')),
+      h('div', { 'data-enkeep-viewer-body': true },
+        h('div', { 'data-enkeep-viewer-inner': true }, body)))
+    }
+
     /** Icons for the skill row actions, falling back to glyphs if primitives miss. */
     function SkillActionIcon({ kind }) {
       if (kind === 'copy') return IconCopyPath ? h(IconCopyPath, { size: 14 }) : h('span', { 'data-enkeep-icon-text': true }, '⧉')
@@ -2748,32 +2831,11 @@ window.__ModuleLoader__.load({
               }))),
         // Dialogs are portaled to document.body so position:fixed and z-index
         // resolve against the viewport, not the scrollable left-column subtree.
-        portalToBody(skillView ? h('div', { 'data-enkeep-modal-mask': true, onClick: closeSkillView },
-          h('div', { 'data-enkeep-modal': true, 'data-enkeep-modal-wide': true, onClick: (e) => e.stopPropagation() },
-            h('div', { 'data-enkeep-modal-head': true },
-              h('strong', null, '/' + skillView.name),
-              h('button', {
-                type: 'button',
-                'data-enkeep-modal-close': true,
-                title: '关闭',
-                'aria-label': '关闭',
-                onClick: closeSkillView,
-              }, '×')),
-            h('div', { 'data-enkeep-modal-path': true, title: skillView.path }, skillView.path),
-            skillViewState.status === 'loading'
-              ? h('p', { 'data-enkeep-skill-view-note': true }, '正在读取…')
-              : skillViewState.status === 'failed'
-                ? h('p', { 'data-enkeep-modal-error': true }, '读取失败：' + skillViewState.error)
-                : h('div', { 'data-enkeep-skill-view-body': true },
-                  h(MarkdownBoundary, {
-                    component: MarkdownText,
-                    fallback: h('pre', { 'data-enkeep-skill-view-raw': true }, skillViewState.body),
-                  }, MarkdownText ? h(MarkdownText, { text: skillViewState.body }) : null),
-                  skillViewState.truncated
-                    ? h('p', { 'data-enkeep-skill-view-note': true }, '内容过长，仅显示前 512 KB。')
-                    : null),
-            h('div', { 'data-enkeep-modal-actions': true },
-              h('button', { type: 'button', onClick: closeSkillView }, '关闭')))) : null),
+        portalToBody(skillView ? h(SkillViewer, {
+          skill: skillView,
+          state: skillViewState,
+          onClose: closeSkillView,
+        }) : null),
         portalToBody(skillDelete ? h('div', {
           'data-enkeep-modal-mask': true,
           onClick: skillDeleteBusy ? undefined : () => setSkillDelete(null),

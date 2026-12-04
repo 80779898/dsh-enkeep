@@ -209,3 +209,23 @@
   - UI（无头 Edge，body/delete 路由打桩，宿主未重启）：hover 出现三键各 20×20、行高仍 26；复制后剪贴板 `C:\dev\enkeep_trade\.dsh\skills\tdx-http-api\SKILL.md` 且提示「已复制技能路径」；查看弹窗渲染出 `h1` / `strong`（markdown 生效）、关闭与 Esc 均生效；删除弹窗含危险提示与路径，确认后发出 `POST /dsh-enkeep-skills/delete` 并关闭；读取失败显示「读取失败：…」，删除失败弹窗保持打开并显示「删除失败：…」；17 行里 8 行有动作、9 行（内置）无动作；点行本体仍插入 `/tdx-http-api `；收窄态技能面板不渲染；`pageerror` / console error 空。
   - `node --check client.js` / `index.js` 退出码 0。
 - 未覆盖：宿主实际路由需重启后才会挂载（授权边界内未重启），故 HTTP 层用进程内直连代替；`MarkdownBoundary` 的渲染期崩溃路径未构造真实崩溃用例。
+
+## 修订十七：技能查看改为「覆盖右侧聊天区」的整块阅读面
+
+- 触发：用户「你这个弹窗为什么不参考 dsh-enkeep 里的设置界面那样覆盖右边全部区域呢」。
+- 依据：实测官方设置页（我们自己的 `settings.section` 就渲染在里面）`enkeep-set-root` 的盒子是 `280,0,1000,900`，与布局的 `_centerCol` 完全重合——设置页是**替换中栏**，不是弹小窗；因此技能详情也照这个形态做。
+- 实现（`client.js`）：
+  - 新增 `measureCenterColumn()`：读 `[class*="_centerCol"]` 的 `getBoundingClientRect()`，拿不到就退化为整个视口。
+  - 新增 `SkillViewer({ skill, state, onClose })`：`position:fixed` + 实测边界，`z-index:1000`，白底、左侧 1px 分隔线 + 轻微外阴影；结构为「头部 48px（`/技能名` + 等宽路径 + × 关闭）」+「正文区（`overflow:auto`，内层 `max-width:760px`，14px/1.75）」。
+  - 跟随布局：`window.resize` + 对 `_centerCol` 的 `ResizeObserver`（侧栏收窄/展宽不会触发 window resize，必须观察元素本身）。
+  - 渲染仍走 `portalToBody`（`position:fixed` 相对视口解析）；`Esc` 关闭沿用既有 effect。
+  - 删除不再使用的 `[data-enkeep-modal][data-enkeep-modal-wide]`、`[data-enkeep-modal-head]`、`[data-enkeep-modal-close]`、`[data-enkeep-skill-view-body]` 规则；`[data-enkeep-viewer*]` 12 条新规则。
+  - 删除技能仍用居中确认弹窗（危险操作需要「明示 + 阻断」，铺满整块反而不像确认），这是与设置页刻意不同的一处。
+- 验证（无头 Edge，`body` 路由打桩）：
+  - 展开态：`viewer rect 280,0,1000,900` == `centerCol 280,0,1000,900`；`sidebarRight 280`；`position:fixed`、`background rgb(255,255,255)`、`z-index 1000`；头高 48；内层宽 760；`markdown h1/strong/code` 全部命中；`truncated` 提示出现。
+  - 侧栏可点：`elementFromPoint(40,120)` 仍命中 `[data-enkeep-sidebar]`。
+  - 关闭键与 `Esc` 都能关（关闭后节点数 0）。
+  - 侧栏收窄：viewer `x 280 → 56` 且等于 `centerCol.x`；展开回到 `280`；窗口缩到 1080×760 后宽度仍等于中栏宽度。
+  - `pageerror` 空；`node --check client.js` = 0。
+  - 安装目录验证时镜像源码（`42F250B7…`），验证后已还原为已发布版 `87DD1BD4…`。
+- 文档：`docs/DETAIL.md` 第 8 行补充「查看器不是弹窗，而是与设置页同一种整块中栏阅读面」。
