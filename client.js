@@ -1225,28 +1225,24 @@ window.__ModuleLoader__.load({
       // 排序分两段：置顶区在前，普通区在后。
       //  - 置顶区按用户置顶顺序（pinnedList 索引，最近置顶在最上）——
       //    这是手动排序意图，只在用户点置顶时变，不随 updatedAt 自动变。
-      //  - 普通区分两步（用户明确规则）：
-      //      1) 先按最后活动时间倒序「选人」，取前 limit 条 —— 保证最近聊过的
-      //         会话不会被 id 字典序挤到名额之外（例如 session-9xxx 永远排在
-      //         session-0xxx 之后而被截断）；
-      //      2) 入选的这 limit 条再按静态 id 字典序「展示」—— 顺序稳定，
-      //         不随 updatedAt 变化跳动。
+      //  - 普通区按最后活动时间倒序（最近活动在最上），再取前 limit 条：
+      //    「选人」和「展示」用同一个键，所以刚建/刚聊过的会话一定排在最上。
+      //    曾经有过「选人按 updatedAt、展示按静态 id」的版本（为了消除自动重排），
+      //    但 id 是 session-<随机 UUID>、不编码时间，结果新会话被丢进随机位置、
+      //    常常落到列表底部（用户反馈为缺陷），故改回时间序。
       // current / activeDerived 只作高亮/徽标/状态显示，不参与排序。
       const byIdOrder = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
       const byPinnedOrder = (a, b) => (a.pinnedRank - b.pinnedRank) || byIdOrder(a, b)
       const byUpdatedAtDesc = (a, b) => (b.updatedAt - a.updatedAt) || byIdOrder(a, b)
       // per-Tab 截断：先按 dispatch 分成两组，每组各自
-      // "置顶优先 + 置顶序/字典序"，再对普通区截 N —— 每组 = 置顶数 + N。
+      // "置顶优先 + 置顶序/时间序"，再对普通区截 N —— 每组 = 置顶数 + N。
       // 置顶会话不再占用普通名额：旧的"置顶也计入 N"会把活跃会话挤出列表
       // （置顶 10 个时第 3 位的活跃会话被截断），这正是要修的缺陷。
       const limit = clampItemLimit(itemLimit)
       const take = (rows) => {
         const pinnedRows = rows.filter((r) => r.pinned).sort(byPinnedOrder)
-        // 先按活动时间选出 limit 条，再按 id 静态排序展示（顺序与截断解耦）。
-        const normalRows = rows.filter((r) => !r.pinned)
-          .sort(byUpdatedAtDesc)
-          .slice(0, limit)
-          .sort(byIdOrder)
+        // 非置顶区：按最后活动倒序取前 limit 条，顺序即展示顺序（不再二次排序）。
+        const normalRows = rows.filter((r) => !r.pinned).sort(byUpdatedAtDesc).slice(0, limit)
         return pinnedRows.concat(normalRows)
       }
       return {

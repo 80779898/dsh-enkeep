@@ -412,3 +412,15 @@
   - `pageerror` / console error 0；`node --check client.js` 0。
 - 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz`（44 files）→ `dsh plugin --profile web add file:…` 成功；安装副本 SHA256 与源码一致 `FF7498CE…`；`sidebarMode: enkeep` 等配置未动。
 - 文档：`docs/DETAIL.md` 第 8 行同步「计数为纯数字 / 设置入口在对话段头」。
+
+## 修订三十：非置顶对话改回「最近活动在前」
+
+- 触发：用户「每次创建新的对话，非置顶的，都在这个对话的最下面……这个肯定有问题」。
+- 定位（实测，非推断）：
+  - 展示排序键是**会话 id**：`take()` 里 `.sort(byUpdatedAtDesc).slice(0, limit).sort(byIdOrder)`，前两步只决定"选谁"，最后一步决定"排在哪"。而 id 是 `session-<UUIDv4>`（纯随机，`docs/ACTIVITY-BAR-PLAN.md:66` 早有记载），于是展示顺序 ≈ 按随机键排，和创建时间/最后活动无关。
+  - 首屏实测：非置顶行「id 严格升序」= true、「updatedAt 严格降序」= false；最新的 `session-d43ed320…`（VSCode 多项目切换插件推荐，1796361093316）被排在第 3，最旧的 `session-ed6a1458…`（1796097297631）垫底。
+  - 加剧因素一：配置 `activityWindowHours: 99`、`activityItemLimit: 5`，非置顶区只有 5 个位置且整块排在置顶块下方，任何新会话都只能出现在列表底部那一段。
+  - 加剧因素二：`/api/session/create` 会复用已有空白会话（连点三次「标准对话」都返回同一个 `session-bb19bd5e…`），"新建"可能带着旧 id 进列表；且 `row.blank` 会被过滤，新建后要先有一轮对话才出现。
+- 改动：`take()` 去掉最后一步 `.sort(byIdOrder)`，「选人」与「展示」统一用 `byUpdatedAtDesc`（id 仅作并列兜底）；置顶区仍按 `byPinnedOrder`（置顶先后）不动；`byIdOrder` 因仍是两个比较器的兜底而保留。注释同步改写，并记录历史：`d44a58f` 曾把普通区改成静态 id 序以消除自动重排，本次**不重新引入 `byAttention`/派生任务参与排序**，因此只有会话真的产生新活动（`updatedAt` 变化）才会重排。
+- 验证（安装版，无头 Edge 1440×900）：非置顶区顺序 `VSCode 多项目切换插件推荐(1796361093316) → Python 学习路线图(1796306671990) → 交接报告(1796183735433) → dsh-assistant 开发(1796097297631)`，`updatedAt` 严格递减；置顶 11 行顺序与改前逐行一致；总行数仍 15（11 置顶 + 4 非置顶，受 `activityItemLimit: 5` 约束），说明截断语义未变；`pageerror` / console error 0；`node --check client.js` 0。
+- 未动：筛选条件、`limit` 截断位置、置顶区、下区外派列表（本就按 `updatedAt` 倒序）、状态圆点、行内动作、切换键与滚动几何。
