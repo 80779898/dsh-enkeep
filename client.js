@@ -379,7 +379,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-skill-retry]:hover{text-decoration:underline;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-skill-panel]{display:none!important;}',
       // 上区列表独立滚动；标题行与底部官方设置行固定。
-      // 56px rail：只保留状态点与紧凑图标，文字/计数/外派子树全部隐藏。
+      // 56px rail：活动列表整体已被 enkeep-header-new 表按 display:none 隐藏
+      // （见 installHeaderNew）；下面这些细粒度隐藏规则保留作防御，列表若因故
+      // 恢复显示也不会露出文字/计数/外派子树。收起时只留官方 logo 行、模式开关
+      // 与官方设置/账号入口。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section-head],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
@@ -394,7 +397,8 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
       // 官方侧栏外壳保留：收窄/显宽与底部设置按钮都是原生的，我们不重画。
-      // 只隐藏全局面板行与官方「新建会话」行（后者由我们顶部两个入口取代），
+      // 只隐藏全局面板行与官方「新建会话」行（后者由我们顶栏的 +A / +S 小入口
+      // 取代，隐藏的大按钮行只作转发目标与回退），
       // 做法与 ds-bot 一致（`nav[class*="_panelList"]` 是官方 SidebarRoot CSS
       // Module 的面板行容器，`[class*="_newSession"]` 是它的新建会话行）。
       'html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important;}',
