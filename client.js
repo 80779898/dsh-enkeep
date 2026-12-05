@@ -821,6 +821,177 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
+    // --- Stats dock: lift the composer's stats row into the header band ------
+    // The row under the composer card (turn/step · tokens · context %) is drawn
+    // by the official composer, so it cannot be re-instantiated inside the
+    // header. We take it out of flow and pin it to the header's right band,
+    // 8px left of the right-aligned button group. The offset is measured (see
+    // startStatsDockMeasure) because the right sidebar narrows the column
+    // (measured band left 1313 -> 693), which a static offset cannot follow.
+    // The header is raised above the composer seat (z-index 7) so a growing
+    // title may cover the row; official popovers (20 / 1100) stay above both.
+    // Plan + acceptance numbers: docs/DOCK-STATS-TO-HEADER-PLAN.md.
+    const STATS_DOCK_STYLE_ID = 'enkeep-stats-dock'
+    // Gate: only relocate while the row fits left of the right band. When the
+    // chat column is too narrow (right sidebar open on a small window) the row
+    // stays in the composer instead of hanging off the viewport's left edge.
+    const STATS_DOCK_ON = 'html[data-enkeep-surface][data-enkeep-stats-dock="on"]'
+    const STATS_DOCK_CSS = [
+      // The header paints above the relocated row (so a growing title covers
+      // it) but must not swallow its clicks: make the header's own boxes
+      // hit-test transparent and re-enable only the interactive leaves. The
+      // empty band between the title cluster and the right button group then
+      // passes clicks through to the stats row underneath.
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + '{z-index:8;pointer-events:none;}',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_titleRow"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_titleCluster"]{pointer-events:none;}',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_tabs"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_crumbs"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerActions"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerUtilities"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerCorner"]{pointer-events:auto;}',
+      STATS_DOCK_ON + ' [class*="uV2eYG_dock"]{',
+      'position:fixed;',
+      'top:var(--enkeep-stats-top, 16px);',
+      'right:var(--enkeep-stats-right, 135px);',
+      'left:auto;bottom:auto;',
+      'width:max-content;max-width:calc(100vw - 96px);',
+      'padding:0;margin:0;',
+      'z-index:0;',
+      'justify-content:flex-end;',
+      'white-space:nowrap;',
+      'pointer-events:auto;}',
+    ].join('\n')
+
+    function installStatsDockStyle() {
+      if (typeof document === 'undefined') return () => {}
+      const existing = document.querySelector(`style[data-plugin-css="${STATS_DOCK_STYLE_ID}"]`)
+      if (existing) return () => {}
+      const style = document.createElement('style')
+      style.dataset.plugin = 'dsh-enkeep'
+      style.dataset.pluginCss = STATS_DOCK_STYLE_ID
+      style.textContent = STATS_DOCK_CSS
+      document.head.appendChild(style)
+      return () => style.remove()
+    }
+
+    // --- Stats dock measurement ---------------------------------------------
+    // Publishes --enkeep-stats-right (viewport right edge - band left + 8px)
+    // and --enkeep-stats-top (band centre - row height / 2) on <html>.
+    // Re-measures on window resize, on the header's ResizeObserver (right
+    // sidebar toggle) and whenever React replaces the header or the row.
+    // The header may appear after this effect runs (boot, hero -> session), so
+    // a bounded rAF retry waits for it instead of giving up on frame one.
+    function startStatsDockMeasure() {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return () => {}
+      const root = document.documentElement
+      let stopped = false
+      let raf = 0
+      let settle = 0
+      let tries = 0
+      // Last measured content width of the row (fallback 410 = measured 1440).
+      // While the gate is off the row is back in flow (width = card width), so
+      // the previous value is reused to decide when it fits again.
+      let contentWidth = 410
+      let header = null
+      let band = null
+      let dock = null
+      let headerObserver = null
+      let dockObserver = null
+      let watcher = null
+
+      const headerOf = () => document.querySelector('header[class*="wSkVaW_header"]')
+      const bandOf = (node) => (node ? node.querySelector('[class*="wSkVaW_headerUtilities"]') : null)
+      const dockOf = () => document.querySelector('[class*="uV2eYG_dock"]')
+
+      const rebind = () => {
+        const nextHeader = headerOf()
+        if (nextHeader !== header) {
+          header = nextHeader
+          if (headerObserver) { headerObserver.disconnect(); headerObserver = null }
+          if (header && typeof ResizeObserver === 'function') {
+            headerObserver = new ResizeObserver(schedule)
+            headerObserver.observe(header)
+          }
+        }
+        band = bandOf(header)
+        const nextDock = dockOf()
+        if (nextDock !== dock) {
+          dock = nextDock
+          if (dockObserver) { dockObserver.disconnect(); dockObserver = null }
+          if (dock && typeof ResizeObserver === 'function') {
+            dockObserver = new ResizeObserver(schedule)
+            dockObserver.observe(dock)
+          }
+        }
+      }
+
+      const measure = () => {
+        if (stopped) return
+        rebind()
+        if (!band || !dock) return
+        const bandRect = band.getBoundingClientRect()
+        if (!bandRect.width) return
+        const on = root.getAttribute('data-enkeep-stats-dock') === 'on'
+        const dockRect = dock.getBoundingClientRect()
+        if (on && dockRect.width) contentWidth = dockRect.width
+        const headerRect = header ? header.getBoundingClientRect() : { left: 0 }
+        // 24px tolerance: a couple of pixels into the sidebar (right sidebar
+        // open at 1440) must not flip the row back to the bottom.
+        const fits = contentWidth <= (bandRect.left - 8 - headerRect.left) + 24
+        if (fits !== on) {
+          root.setAttribute('data-enkeep-stats-dock', fits ? 'on' : 'off')
+          schedule()
+          return
+        }
+        if (!fits) return
+        const right = window.innerWidth - bandRect.left + 8
+        const top = bandRect.top + bandRect.height / 2 - dockRect.height / 2
+        root.style.setProperty('--enkeep-stats-right', right.toFixed(1) + 'px')
+        root.style.setProperty('--enkeep-stats-top', top.toFixed(1) + 'px')
+      }
+
+      function schedule() {
+        if (stopped) return
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; measure() })
+        // The app re-lays out a frame or two after a viewport resize; measure
+        // once more after the transition settles so no stale offset sticks.
+        if (settle) clearTimeout(settle)
+        settle = setTimeout(() => { settle = 0; measure() }, 220)
+      }
+
+      const ensure = () => {
+        if (stopped) return
+        rebind()
+        if (band && dock) { measure(); return }
+        if (tries++ < 600) raf = requestAnimationFrame(() => { raf = 0; ensure() })
+      }
+
+      window.addEventListener('resize', schedule)
+      if (typeof MutationObserver === 'function') {
+        watcher = new MutationObserver(() => {
+          if (stopped) return
+          if (header && header.isConnected && band && band.isConnected && dock && dock.isConnected) return
+          schedule()
+        })
+        watcher.observe(root, { childList: true, subtree: true })
+      }
+      ensure()
+
+      return () => {
+        stopped = true
+        if (raf) cancelAnimationFrame(raf)
+        if (settle) clearTimeout(settle)
+        if (headerObserver) headerObserver.disconnect()
+        if (dockObserver) dockObserver.disconnect()
+        if (watcher) watcher.disconnect()
+        window.removeEventListener('resize', schedule)
+        root.removeAttribute('data-enkeep-stats-dock')
+        root.style.removeProperty('--enkeep-stats-right')
+        root.style.removeProperty('--enkeep-stats-top')
+      }
+    }
+
     // --- Common words panel CSS (ported from dsh-wordbox, renamed prefix) -----
     // Prefix ekeep-w- so it can never collide with cwbx_* / data-enkeep-*.
     // NOTE: width isolation — the panel only ever reads the composer card rect
@@ -4888,6 +5059,17 @@ window.__ModuleLoader__.load({
             }
           }
         }, 'enkeep: header title')
+
+        // (3a-2) Stats dock relocation: the composer's stats row (turn/step,
+        // tokens, context %) is official DOM, so it cannot be re-rendered in
+        // the header. We pin it into the header's right band with measured CSS
+        // vars and let the composer lose 26px at the bottom. See
+        // docs/DOCK-STATS-TO-HEADER-PLAN.md for the acceptance numbers.
+        ctx.effect(() => {
+          const stopStyle = installStatsDockStyle()
+          const stopMeasure = startStatsDockMeasure()
+          return () => { stopMeasure(); stopStyle() }
+        }, 'enkeep: stats dock')
 
         // (3c) Derived-task stats chip in the SAME additive header.actions list,
         // order 25 -> right after job-list (20). Never register lineage.

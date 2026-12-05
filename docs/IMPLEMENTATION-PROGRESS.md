@@ -424,3 +424,27 @@
 - 改动：`take()` 去掉最后一步 `.sort(byIdOrder)`，「选人」与「展示」统一用 `byUpdatedAtDesc`（id 仅作并列兜底）；置顶区仍按 `byPinnedOrder`（置顶先后）不动；`byIdOrder` 因仍是两个比较器的兜底而保留。注释同步改写，并记录历史：`d44a58f` 曾把普通区改成静态 id 序以消除自动重排，本次**不重新引入 `byAttention`/派生任务参与排序**，因此只有会话真的产生新活动（`updatedAt` 变化）才会重排。
 - 验证（安装版，无头 Edge 1440×900）：非置顶区顺序 `VSCode 多项目切换插件推荐(1796361093316) → Python 学习路线图(1796306671990) → 交接报告(1796183735433) → dsh-assistant 开发(1796097297631)`，`updatedAt` 严格递减；置顶 11 行顺序与改前逐行一致；总行数仍 15（11 置顶 + 4 非置顶，受 `activityItemLimit: 5` 约束），说明截断语义未变；`pageerror` / console error 0；`node --check client.js` 0。
 - 未动：筛选条件、`limit` 截断位置、置顶区、下区外派列表（本就按 `updatedAt` 倒序）、状态圆点、行内动作、切换键与滚动几何。
+
+## 修订三十一：输入区统计行上移到顶栏右区
+
+- 触发：用户「把输入框最下面那行（关于上下文统计的那行）放到对话框最上面一行靠右对齐，排在原来右对齐的几个的左边；能显示就显示，东西多了被临时盖住也没事」，并确认：整行搬、顺序不变、右缘贴「打开方式 ×3」左侧 8px、底部 26px 收紧、窄窗口允许被标题/页签盖住（不截断不换行）。
+- 依据（实测 1440×900）：统计行 = `uV2eYG_dock`（`x309..1405`、`h26`、`justify-content:center`，内容 410px），父容器 `uV2eYG_root`（`h124` = 卡片 98 + 统计行 26）；顶栏右组 `wSkVaW_headerUtilities` 左缘 `x1313`、垂直中心 `y29`；右侧栏展开后顶栏 `280..792`、右组左缘 `693`；上下文面板是 body 级 portal（`JObwrW_panel`，`z-index:1100`）。官方节点不能重渲染 → 只能整体迁移视觉位置。
+- 改法（`client.js`，新增 `STATS_DOCK_CSS` / `installStatsDockStyle` / `startStatsDockMeasure`，在 `enkeep: stats dock` effect 中安装/卸载）：
+  - 定位：`position:fixed`，`top/right` 读 CSS 变量（兜底 16px / 135px），`width:max-content`、`padding:0`、`justify-content:flex-end`、`white-space:nowrap`。
+  - 量尺：`window.innerWidth - 右组左缘 + 8px` 写 `--enkeep-stats-right`；`右组中线 - 行高/2` 写 `--enkeep-stats-top`。`window.resize` + 顶栏 `ResizeObserver` + `MutationObserver`（仅在 header/右组/行失联时触发）+ 220ms 沉降复测；元素晚于插件出现时用 rAF 有界重试（600 帧）。
+  - 层级与点击：顶栏提到 `z-index:8`（> 输入区 `composerSeat` 的 7，< 官方弹层 20/1100），并让顶栏自身与 `titleRow`/`titleCluster` 命中透明、只恢复页签/面包屑/headerActions/utilities/corner 的命中，使标题能压住统计行、统计行仍可点击。
+  - 门控：`data-enkeep-stats-dock="on|off"`。行内容宽 > 右组左缘 - 8 - 顶栏左缘 + 24px（容差）时置 off，统计行退回输入卡片下方（卡片随之回抬 26px），避免窄窗口 + 右栏展开时整行挂到视口左侧外。
+- 验证（安装版，无头 Edge，多视口；`pageerror` / console error 0）：
+  - 1440：行 `x889..1305 / y18..40`，右缘与右组左缘差 8px、垂直中心差 0；卡片底边 772→798（+26）；`uV2eYG_root` 124→102；横向溢出 0。
+  - 右侧栏展开（1440）：右组左缘 693 → 行右缘 685（差 8），行左缘 269（较聊天列左缘 280 出血 11px，属允许的覆盖范围）。
+  - 1024 / 900：行右缘 = 右组左缘 - 8（889 / 765），左缘 473 / 349 均在聊天列内；无横向溢出。
+  - 900 + 右侧栏展开：门控 off，行回到卡片下方（`static`、`h26`），不出现越界。
+  - hero（空会话）：行 `0×0`、无漂浮元素；无 header 右组时不写变量、不报错。
+  - 命中：行中心 `elementFromPoint` 返回行内 pill（可点击）；点上下文 pill 正常打开面板；「轨迹」页签切换后行位置不变；深色主题下 pill 文字 `rgb(173,178,184)` 可读。
+  - 安装：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz` → `dsh plugin --profile web add file:…`；安装副本与源码 SHA256 一致 `D50CBF14…`；刷新后行 `x889..1305`、差 8px、无错误。
+- 已知取舍：
+  - 上下文面板是官方 body portal，锚定在触发按钮上方并被视口夹紧，搬到顶栏后从顶部向下覆盖（实测 `y12..154`，盖住顶栏一行），未干预官方定位逻辑；可见、可关闭、不超出视口。
+  - 窄窗口（≤1024）页签/标题会压住行中段（用户已确认允许），被压住的 pill 不可点。
+  - 视觉迁移不改 DOM 顺序：Tab 与读屏仍按页面底部顺序访问该行。
+  - 右栏展开时行左侧可能出血到侧栏边缘（1440 下 11px），在容差内。
+- 文档：`docs/DETAIL.md` 新增「Stats row in the header」条目；本修订记录验收数字与取舍。
