@@ -842,6 +842,10 @@ window.__ModuleLoader__.load({
       // hit-test transparent and re-enable only the interactive leaves. The
       // empty band between the title cluster and the right button group then
       // passes clicks through to the stats row underneath.
+      // NOTE: HDR_CONTAINER matches only while the subagent-owned lineage slot
+      // exists. If that slot disappears, these rules no-op: the row still moves
+      // but the header keeps its own stacking, i.e. the row paints above the
+      // title instead of the other way round (degraded, never broken).
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + '{z-index:8;pointer-events:none;}',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_titleRow"],',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_titleCluster"]{pointer-events:none;}',
@@ -945,7 +949,9 @@ window.__ModuleLoader__.load({
           return
         }
         if (!fits) return
-        const right = window.innerWidth - bandRect.left + 8
+        // clientWidth (not innerWidth) so a document-level scrollbar — if one
+        // ever appears — cannot bias the offset by its width.
+        const right = document.documentElement.clientWidth - bandRect.left + 8
         const top = bandRect.top + bandRect.height / 2 - dockRect.height / 2
         root.style.setProperty('--enkeep-stats-right', right.toFixed(1) + 'px')
         root.style.setProperty('--enkeep-stats-top', top.toFixed(1) + 'px')
