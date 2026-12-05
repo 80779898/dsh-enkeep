@@ -366,3 +366,49 @@
 - 验证：`node --check` 0；三页签、排序、插入、新增/修改/删除、收窄、官方模式、深浅色回归见本轮汇报。
 - 第三轮审核追加三处：删掉编辑面调用处残留的 `busy: promptEditor.busy` 死属性；`insert(id)` 改成「插入成功才累加使用次数」（原来插入失败也 +1，会污染「按频率排序」的数据）；无会话时「当前项目」chip 置 `disabled`（原来点了静默无效），并补 `[data-enkeep-skill-filter]:disabled` 样式。
 - 追加修正（回归中发现）：dock 桥的座位名写成了 `conversation.composer.dock`，而宿主真正声明的是 `conversation.input.dock`（上次提问条用的就是这个），所以桥从未挂载过——关掉「输入框常用词」后侧栏插入确实失效。改为 `conversation.input.dock` 后，同一套「关掉词面板」条件下侧栏插入恢复正常（实测草稿写入 58 字符），插入器 `Set` 的兜底也才真正生效。
+
+## 修订二十七：对话区与底部页签区各自滚动
+
+- 背景：对话列表和底部页签区原先共用一个滚动盒 `[data-enkeep-activity-scroll]`，页签里的提示词一多，对话列表和页签内容会一起上下滚动，段头和页签条也被卷走。
+- 结构：删掉该共用滚动盒，改成两个同级区域——对话段 = `section[data-enkeep-section="conversations"]`（固定段头 + `[data-enkeep-conversations-scroll]` 自滚），底部段 = `section[data-enkeep-section="bottom"]`（固定页签条 + `[data-enkeep-bottom-scroll]` 自滚）。两块地位等同于官方底部的设置行/切换键，谁也不吞谁的空间。
+- 尺寸：对话段 `flex:1 1 auto;min-height:96px`（吃掉剩余高度）；底部段 `flex:0 0 auto;max-height:min(45%, 380px)`（被页签内容撑开、到上限自己滚）。两个滚动体都 `overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain`；背景不单独声明，沿用官方侧栏底色（正式实现里没有 `--enkeep-panel` 这个变量）。
+- 验证（无头 Edge 1440×900，提示词 22 行）：对话段 `y130 h341`、对话滚动体 `scrollH 319 = clientH 319`；底部段 `y483 h333`（45% 上限）、底部滚动体 `scrollH 599 > clientH 297`；把底部滚到 200px，对话区滚动位仍是 0、段头仍在 `y130`、页签条仍在 `y485`；把对话区滚到 120px，底部滚动位仍是 200；切「技能」页签底部段缩到 `h89`、对话段涨到 `h585`，切回恢复；有会话时对话滚动体 `scrollH 494 > clientH 319` 独立滚动；横向溢出 0；`pageerror` 0。
+- 文档：`docs/DETAIL.md` 第 8 行同步说明「两段各自滚动、页签条与段头常驻」。
+
+## 修订二十八：切换键收成 32×32 图标（方案 C）+ 滚动条回到贴线
+
+- 触发：用户选定方案 C（「收成 32×32 图标，与『更多』右侧或设置图标同排，不增加行，失去文字提示靠 tooltip」）；同一轮反馈「竖滚动条又离侧栏右侧竖线远了很多」，并要求参考官方滚动条（又细又暗）。
+- 根因一（多一行）：官方 footer 是**两行**——`footerActions`（`sidebar.footer.action` 列表，任何注册项都在这里独占一行 32px）+ `settingsArea`（官方「更多」行，32px）。我们注册的带文字切换键把上面那行撑起来，整条侧栏白多 32px。
+- 根因二（滚动条离缝）：修订二十七把 12px 横向内缩放到了外层 `section` 上，滚动体（`[data-enkeep-conversations-scroll]` / `[data-enkeep-bottom-scroll]`）右边缘因此被推进去 12px，滚动条画在 268 而不是 280；共用滚动盒时代滚动体是铺满的（右边缘 = 分割线），所以对比之下「缝变大了」。
+- 改法（均在 `client.js` / `ACTIVITY_CSS`）：
+  - `[data-enkeep-switch]` 去掉文字，改 32×32（`padding:0`、`justify-content:center`），`title` + `aria-label` 承担提示（文案不变：`切换到官方侧栏` / `切回 Enkeep 左栏`）。
+  - 新增 `data-enkeep-switch-seat`（只在 `sidebar.footer.action` 注册成功后挂到 `documentElement`；卸载或注册抛错立即摘除），CSS 用它作作用域：`[class*="_footArea"]{position:relative}` + `[class*="_footerActions"]:has([data-enkeep-switch]):not(:has(button:not([data-enkeep-switch]))){position:absolute;right:-2px;bottom:4px;height:32px;width:auto;z-index:2}` —— 动作行移出文档流（`footArea` 72→40），图标钉在「更多」行右端（右缘 270 = 「更多」行出血后的右缘，`y 858..890` 与「更多」行同带）。`:not(:has(button:not(...)))` 是共存护栏：别的插件也往这个座位注册按钮（如 ds-bot 的 `BotReturn`）时退回普通文档流，两枚按钮各占一行而不是叠在同一位置。
+  - 收窄成 56px rail 时该规则回落 `position:static`（栏内放不下并排两个 32px 图标），切换键仍占「更多」图标上方一行；rail 规则的 `:has` 守卫与绝对定位规则同形，否则会因 `:has(button…)` 的类型选择器把特异性反超。
+  - 滚动体改回铺满（`padding:0 12px` 放在滚动体内部，`section` 不再设横向内缩），右边缘回到 280；同时**删掉**本地那份 `::-webkit-scrollbar` / `scrollbar-width` / `scrollbar-color` 声明，直接继承官方 theme（`::-webkit-scrollbar{width:var(--dsh-scrollbar-width)}` = 5px、`--dsh-scrollbar-thumb` 由侧栏外壳重绑到更暗的 L2、指针离开时置 `transparent`）。
+- 验证（无头 Edge 1440×900；改造后 25 项 + 安装后复验 22 项断言全过）：
+  - 切换键 `32×32 @ x238..270 / y858..890`，与「更多」行 `x10..270 / y858..890` 同带且右缘对齐；`footArea` 72→40，`regionArea` h 752→784（多出的 32px 还给列表）。
+  - 点图标双向切换正常；点图标**不会**误开「更多」菜单（`aria-expanded` 仍 false），「更多」行左侧 60px 处点击仍能开菜单。
+  - 官方模式与刷新后保持：`32×32`、`foot 40`、tooltip 变「切回 Enkeep 左栏」；rail（root 55px）下 `footerActions` 回 `static`，切换键 `y808..840` 与「更多」图标 `y848..884` 不重叠。
+  - 滚动条：对话/底部滚动体右缘 = 280 = 侧栏右缘（改前 268），行内容仍从 24 起（内缩 12 不变）；`getComputedStyle(el,'::-webkit-scrollbar').width = 5px`、`--dsh-scrollbar-thumb` 与官方 root 同值（idle 为 `transparent`）、overlay 滚动条 gutter 0（不占布局、不推挤内容）；横向溢出 0。
+  - 共存护栏：往动作区临时塞入第二枚按钮后容器立刻回到 `static`（退出文档流规则失效），移除后恢复 `absolute`。
+  - `pageerror` / console error 0；`node --check client.js` 0。
+- 部署：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz`（374.0 kB / 44 files，旧包备份 `.bak-before-switch-icon`）→ `dsh plugin --profile web add file:…` 成功；安装副本与源码 SHA256 一致 `762C7BCD…`；`pnpm-lock.yaml` 仅 `dsh-enkeep` 的 integrity 一行变化（安装输出里的 `Packages: -48` 是 pnpm 对未进依赖图的残留做的清理，锁文件无其它变化）；`cordis.patch.yml` 的 `sidebarMode: enkeep` 等用户配置未动；刷新后 18 条会话 / 17 工作区 / 22 提示词 / 15 技能照常，`pageerror` 0、失败请求 0。
+- 已知取舍：点图标后 tooltip 文案要等配置写入回环（实测 ~0.8s）才切换，期间仍显示旧文案——与改造前文字键的行为一致，未为此新增乐观状态（写入失败时无法回滚文案，反而更糟）。
+
+## 修订二十九：计数去掉单位；设置入口从工作区页签迁到「对话」段头
+
+- 触发：用户「把对话、提示词、工作区、技能后面的统计只显示数字，不要添加『个』」；「提示词里面每个提示词里的提示，数字后面也不要加『次』」；「把我们 dsh-enkeep 设置的那个入口按钮，从工作区那个 tab 上迁移到对话那里」。
+- 计数（只改文案，不动数据）：
+  - 对话段头 `${items.length} 个` → `String(items.length)`；
+  - 三个页签 `${promptBuckets.all.length} 条` / `${workspaceItems.length} 个` / `${skillBuckets.all} 个` → 纯数字；
+  - 提示词行使用次数（侧栏 `[data-enkeep-prompt-count]` 与设置页 `.ekeep-p-uses`）`N 次` → 纯数字。
+  - 未动：提示词正文里的「上一条指令」「这条提示词」等散文，以及设置页提示词列表头的 `共 N 条`（用户只点到「次」与四个统计位）。
+- 设置入口：`[data-enkeep-section-actions]` 里工作区页签的「新建工作区 + 设置」拆开——设置按钮加 `data-enkeep-settings-entry` 迁到常驻的对话段头右侧（`[data-enkeep-section-actions]` 的 `margin-left:auto` 顶到右缘），工作区页签只剩「新建工作区」。理由：设置不属于任何页签，放在常驻段头不必先切页签；它只存在于 Enkeep 模式（官方模式整块卸载，那里用官方「更多」行）。
+- 验证（无头 Edge 1440×900，安装版 16 + 8 项断言全过）：
+  - `对话 18`、`提示词 22`、`工作区 17`、`技能 15` 全部是纯数字（`/^\d+$/`）；
+  - 提示词行尾 `244 / 102 / 91 …` 无「次」；设置页 `.ekeep-p-uses` 同样纯数字；
+  - 对话段头动作区只有「设置」一个按钮，且位于段头右缘内侧 8..20px、垂直在段头带内；点它设置页正常打开（四个页签文案齐全），Esc 返回；
+  - 切工作区页签动作区只剩「新建工作区」，切技能页只剩「刷新技能列表」，设置按钮始终在对话段头；收窄成 rail 时段头隐藏、不残留图标，模式切换键仍不与「更多」图标重叠；
+  - `pageerror` / console error 0；`node --check client.js` 0。
+- 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz`（44 files）→ `dsh plugin --profile web add file:…` 成功；安装副本 SHA256 与源码一致 `FF7498CE…`；`sidebarMode: enkeep` 等配置未动。
+- 文档：`docs/DETAIL.md` 第 8 行同步「计数为纯数字 / 设置入口在对话段头」。

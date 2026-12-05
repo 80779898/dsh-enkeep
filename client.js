@@ -232,15 +232,33 @@ window.__ModuleLoader__.load({
       '[data-enkeep-sidebar]{',
       'box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:4px;',
       'padding:6px 0;font-size:13px;color:inherit;}',
-      // 底部模式切换按钮：常驻官方 footer 动作列表（与官方设置按钮并排），
-      // 结构与 ds-bot 的 BotReturn 相同——整条侧栏里只有它不属于会话列表。
+      // 底部模式切换键：常驻官方 footer 动作列表（两种模式都在），但收成
+      // 32×32 图标键。官方 footer 只有「更多」一行，而动作区是排在它上面的
+      // 一整行——留在文档流里就白占 32px。做法是把动作区整体移出文档流，
+      // 再把图标键钉在「更多」行的右端：视觉上等于「更多」行右侧多了一个图
+      // 标键，不新增行。文字提示降级给 title / aria-label（无可见文字）。
       '[data-enkeep-switch]{border:0;background:transparent;color:inherit;cursor:pointer;',
-      'height:32px;padding:0 8px;border-radius:8px;font-size:12px;line-height:20px;',
-      'font-weight:500;display:inline-flex;align-items:center;gap:6px;flex:none;',
-      'max-width:100%;min-width:0;}',
+      'width:32px;height:32px;padding:0;border-radius:8px;',
+      'display:inline-flex;align-items:center;justify-content:center;flex:none;}',
       '[data-enkeep-switch]:hover{background:var(--dsw-alias-interactive-bg-hover);}',
       '[data-enkeep-switch-mark]{display:inline-flex;flex:none;}',
-      '[data-enkeep-switch-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      // `data-enkeep-switch-seat` 只在该座位注册成功时挂着（见 createSidebarSurface），
+      // 座位注册失败就整段不生效，官方 footer 保持原样。
+      // `:has(> :only-child)` 是共存护栏：动作区里只要多出第二个条目（ds-bot 的
+      // `BotReturn` 是 button，它的 `FooterAccount` 是 span），条目的包装就不再是
+      // 唯一子项，规则整体失效、退回普通文档流——多个条目各占一行，而不是被一起
+      // 塞进 32×32 的角落互相叠住。注意 CSS 禁止 :has() 嵌套，所以这里用两个
+      // 平级的 :has()，而不是 `:not(:has(> :not(...)))` 那种写法（会被整条丢弃）。
+      // 右侧 -2px：官方「更多」行自己用 `margin:4px -2px` 出血，图标键对齐它
+      // 的右端才是同一条视觉基线；bottom:4px 让 32px 键与 32px 行同高。
+      'html[data-enkeep-switch-seat] [class*="_footArea"]{position:relative;}',
+      'html[data-enkeep-switch-seat] [class*="_footerActions"]:has([data-enkeep-switch]):has(> :only-child){',
+      'position:absolute;right:-2px;bottom:4px;height:32px;width:auto;z-index:2;',
+      'display:flex;align-items:center;justify-content:flex-end;}',
+      // 收窄成 56px rail 时恢复原状：栏内放不下并排两个 32px 图标，让切换键
+      // 单独占「更多」图标上方一行（官方 rail 本来就把两个区域上下居中排）。
+      'html[data-enkeep-switch-seat] [class*="_collapsed"] [class*="_footerActions"]:has([data-enkeep-switch]):has(> :only-child){',
+      'position:static;right:auto;bottom:auto;height:auto;z-index:auto;}',
       // 深色主题只压「白」这一项：DSH 深色正文接近纯白（#f9fafb），大面积压在
       // #151517 上比同屏 VS Code 刺眼。三档由 darkTextTone 决定（Host 把
       // --enkeep-fg 写到 :root；default 档移除变量，落回字面量 #f9fafb）。
@@ -279,8 +297,19 @@ window.__ModuleLoader__.load({
       'flex:1 1 auto;min-height:0;}',
       // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
       // 某个子项算宽了（历史上是 width:100% + padding 的 content-box 叠加）。
-      '[data-enkeep-activity-scroll]{flex:1 1 auto;min-height:0;overflow-y:auto;',
-      'overflow-x:hidden;overscroll-behavior:contain;}',
+      // 侧栏是两块同级区域：上「对话」、下「提示词/工作区/技能」。两块各自
+      // 「固定头部 + 内部滚动体」，谁内容多谁滚，互不把对方顶走。
+      // 横向内缩只能放在滚动体内部：滚动条画在滚动体的右边缘，而滚动体本身
+      // 必须铺到侧栏最右（官方 regionArea 用负 margin 抵消外壳的 12px 内边距）。
+      // 内缩一旦留在外层 section 上，滚动体右边缘就被推进去 12px，竖滚动条
+      // 于是离分隔竖线空出一道缝——即「滚动条又离右侧竖线远了」这个回归。
+      // 滚动条外观照官方继承、一个字都不写：官方 theme 已给全局 5px 宽 +
+      // `--dsh-scrollbar-thumb` 令牌色，侧栏外壳再把该令牌重绑到更暗的 L2 档，
+      // 并在指针离开侧栏时置 transparent（quietBars）。自己抄一份反而会和
+      // 官方条纹/配色漂移，所以这里只管几何。
+      '[data-enkeep-conversations-scroll],[data-enkeep-bottom-scroll]{flex:1 1 auto;',
+      'min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;',
+      'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
       // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
       // 样式对齐官方 `_newSession`：38px 高、radius-md(12)、1px border-l3、
       // elevated 填充、14px/500 标签、14px 图标、hover 用 floating-hover。
@@ -298,10 +327,14 @@ window.__ModuleLoader__.load({
       '[data-enkeep-new-label]{overflow:hidden;text-overflow:ellipsis;}',
       // 对话一段常驻；提示词 / 工作区 / 技能三个低频段合成一个页签区（默认提示词）。
       '[data-enkeep-section]{display:flex;flex-direction:column;gap:2px;min-width:0;',
-      'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
+      'padding:0;}',
+      // 上段吃剩余空间（内部滚动），下段按内容自适应但不超过上限；
+      // 下段内容多到超过上限时，只有它自己的内容区滚动。
+      '[data-enkeep-section="conversations"]{flex:1 1 auto;min-height:96px;}',
+      '[data-enkeep-section="bottom"]{flex:0 0 auto;min-height:0;max-height:min(45%, 380px);}',
       '[data-enkeep-section] + [data-enkeep-section]{margin-top:8px;}',
       '[data-enkeep-section-head]{display:flex;align-items:center;gap:6px;',
-      'font-size:12px;opacity:1;padding:2px;user-select:none;}',
+      'font-size:12px;opacity:1;padding:2px var(--dsh-sidebar-inline-padding, 12px);user-select:none;}',
       '[data-enkeep-section-head] > span{opacity:.6;font-size:11px;}',
       '[data-enkeep-section-head] strong{font-weight:600;}',
       '[data-enkeep-section-actions]{display:flex;align-items:center;gap:2px;margin-left:auto;opacity:.75;}',
@@ -2852,12 +2885,24 @@ window.__ModuleLoader__.load({
             'aria-label': '新建标准模式对话',
             onClick: runAction(() => newSession('standard', selectedWorkspaceId)),
           }, h(NewSessionIcon, null), h('span', { 'data-enkeep-new-label': true }, '标准对话'))),
-        h('div', { 'data-enkeep-activity-scroll': true },
-          // 上段：对话列表。
-          h('section', { 'data-enkeep-section': 'conversations' },
-            h('div', { 'data-enkeep-section-head': true },
-              h('strong', null, '对话'),
-              h('span', null, `${items.length} 个`)),
+        // 上段：对话区。段头固定，只有会话行在自己内部的滚动体里上下滚。
+        h('section', { 'data-enkeep-section': 'conversations' },
+          h('div', { 'data-enkeep-section-head': true },
+            h('strong', null, '对话'),
+            h('span', null, String(items.length)),
+            // 设置入口常驻「对话」段头右侧（原挂在工作区页签的动作区里）：
+            // 它不属于任何一个页签，放在常驻段头才不必先切页签才能点。
+            h('div', { 'data-enkeep-section-actions': true },
+              h('button', {
+                type: 'button',
+                'data-enkeep-activity-action': true,
+                'data-enkeep-settings-entry': true,
+                disabled: busy,
+                title: '设置',
+                'aria-label': '设置',
+                onClick: runAction(openSettings),
+              }, h(HeaderIcon, { kind: 'settings' })))),
+          h('div', { 'data-enkeep-conversations-scroll': true },
             items.length
             ? items.map((it) => {
               const isSelectedRow = it.id === (selectedId || groups.current)
@@ -2936,10 +2981,10 @@ window.__ModuleLoader__.load({
                   })
                   : null)
             })
-              : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话')),
+              : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话'))),
           // 下段：提示词 / 工作区 / 技能合并成一个页签区（默认提示词），段头即
-          // 页签条；右侧动作随页签切换（工作区：新建 + 设置；技能：刷新；
-          // 提示词：新增）。
+          // 页签条；右侧动作随页签切换（工作区：新建工作区；技能：刷新；
+          // 提示词：新增）。设置入口不在这里——它已移到上方常驻的「对话」段头。
           h('section', { 'data-enkeep-section': 'bottom', 'data-enkeep-bottom-active': bottomTab },
             h('div', { 'data-enkeep-section-head': true },
               // 页签是「二选一的分段控件」，不是 ARIA tabs：没有独立的 tabpanel
@@ -2952,43 +2997,31 @@ window.__ModuleLoader__.load({
                   'data-enkeep-tab-active': bottomTab === 'prompt' ? true : undefined,
                   'aria-pressed': bottomTab === 'prompt' ? 'true' : 'false',
                   onClick: () => setBottomTab('prompt'),
-                }, '提示词', h('span', null, `${promptBuckets.all.length} 条`)),
+                }, '提示词', h('span', null, String(promptBuckets.all.length))),
                 h('button', {
                   type: 'button',
                   'data-enkeep-bottom-tab': 'workspace',
                   'data-enkeep-tab-active': bottomTab === 'workspace' ? true : undefined,
                   'aria-pressed': bottomTab === 'workspace' ? 'true' : 'false',
                   onClick: () => setBottomTab('workspace'),
-                }, '工作区', h('span', null, `${workspaceItems.length} 个`)),
+                }, '工作区', h('span', null, String(workspaceItems.length))),
                 h('button', {
                   type: 'button',
                   'data-enkeep-bottom-tab': 'skills',
                   'data-enkeep-tab-active': bottomTab === 'skills' ? true : undefined,
                   'aria-pressed': bottomTab === 'skills' ? 'true' : 'false',
                   onClick: () => setBottomTab('skills'),
-                }, '技能', h('span', null, `${skillBuckets.all} 个`))),
+                }, '技能', h('span', null, String(skillBuckets.all)))),
               h('div', { 'data-enkeep-section-actions': true },
                 bottomTab === 'workspace'
-                  ? [
-                    h('button', {
-                      key: 'new-workspace',
-                      type: 'button',
-                      'data-enkeep-activity-action': true,
-                      disabled: busy,
-                      title: '新建工作区',
-                      'aria-label': '新建工作区',
-                      onClick: runAction(addWorkspace),
-                    }, h(HeaderIcon, { kind: 'workspace' })),
-                    h('button', {
-                      key: 'settings',
-                      type: 'button',
-                      'data-enkeep-activity-action': true,
-                      disabled: busy,
-                      title: '设置',
-                      'aria-label': '设置',
-                      onClick: runAction(openSettings),
-                    }, h(HeaderIcon, { kind: 'settings' })),
-                  ]
+                  ? h('button', {
+                    type: 'button',
+                    'data-enkeep-activity-action': true,
+                    disabled: busy,
+                    title: '新建工作区',
+                    'aria-label': '新建工作区',
+                    onClick: runAction(addWorkspace),
+                  }, h(HeaderIcon, { kind: 'workspace' }))
                   : bottomTab === 'skills'
                     ? h('button', {
                       type: 'button',
@@ -3006,9 +3039,11 @@ window.__ModuleLoader__.load({
                       'aria-label': '新增提示词',
                       onClick: () => openPromptEditor(null),
                     }, h('span', { 'data-enkeep-prompt-add-glyph': true, 'aria-hidden': 'true' }, '+')))),
-            // 收窄态（rail）下页签条是隐藏的：此时固定显示工作区行的状态点，
-            // 否则停在技能页 / 提示词页会把底部整段留空、rail 上一条状态点都看不到。
-            collapsed || bottomTab === 'workspace'
+            // 页签内容自带滚动体：页签条固定，只有当前页签的内容上下滚。
+            h('div', { 'data-enkeep-bottom-scroll': true },
+              // 收窄态（rail）下页签条是隐藏的：此时固定显示工作区行的状态点，
+              // 否则停在技能页 / 提示词页会把底部整段留空、rail 上一条状态点都看不到。
+              collapsed || bottomTab === 'workspace'
               ? workspaceListNode
               // 技能页：与工作区同构的只读列表，点击行把 `/name ` 插进输入框。
               : bottomTab === 'skills'
@@ -3981,7 +4016,7 @@ window.__ModuleLoader__.load({
             onClick: () => onInsert(p),
           },
           h('span', { 'data-enkeep-prompt-name': true }, promptText(p)),
-          h('span', { 'data-enkeep-prompt-count': true }, `${p.useCount} 次`)),
+          h('span', { 'data-enkeep-prompt-count': true }, String(p.useCount))),
           h('div', { 'data-enkeep-activity-row-actions': true },
             h('button', {
               type: 'button',
@@ -4160,7 +4195,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ekeep-p-main' },
               h('span', { className: 'ekeep-p-kw', title: r.prompt.keyword || '（无关键字）' }, r.prompt.keyword || '（无关键字）'),
               h('span', { className: 'ekeep-p-prev', title: r.prompt.content }, r.origin + ' · ' + preview(r.prompt.content))),
-            h('span', { className: 'ekeep-p-uses' }, r.prompt.useCount + ' 次'),
+            h('span', { className: 'ekeep-p-uses' }, String(r.prompt.useCount)),
             h('div', { className: 'ekeep-p-acts' },
               h('button', { type: 'button', className: 'ekeep-p-mini', onClick: () => beginEdit(r) }, '编辑'),
               h('button', { type: 'button', className: 'ekeep-p-mini', onClick: () => store.resetCount(r.prompt.id, r.bucket, r.key) }, '归零'),
@@ -4371,9 +4406,12 @@ window.__ModuleLoader__.load({
     }
 
     // The one button that is not a conversation list: it lives in the official
-    // footer action row, next to the native settings button, and flips the mode
-    // both ways (ds-bot's `BotReturn` seat, kept mounted in both modes).
-    function EnkeepSwitch({ wide, form, setSidebarMode }) {
+    // footer action list and flips the mode both ways (ds-bot's `BotReturn`
+    // seat, kept mounted in both modes). It is icon-only on purpose: the action
+    // list is its own row above the native "more" row, and a labelled button
+    // would cost the column a full 32px row (see the footer rules above, which
+    // pull that row out of flow and pin the icon onto the "more" row).
+    function EnkeepSwitch({ form, setSidebarMode }) {
       const [mode, setMode] = React.useState(() => readSidebarMode(form))
       React.useEffect(() => {
         if (!form || typeof form.subscribe !== 'function') return undefined
@@ -4382,17 +4420,16 @@ window.__ModuleLoader__.load({
         return form.subscribe(sync)
       }, [form])
       const enkeep = mode === 'enkeep'
-      const label = enkeep ? '官方侧栏' : 'Enkeep 左栏'
+      const label = enkeep ? '切换到官方侧栏' : '切回 Enkeep 左栏'
       return h('button', {
         type: 'button',
         'data-enkeep-switch': true,
         'data-mode': mode,
-        title: enkeep ? '切换到官方侧栏' : '切回 Enkeep 左栏',
-        'aria-label': enkeep ? '切换到官方侧栏' : '切回 Enkeep 左栏',
+        title: label,
+        'aria-label': label,
         onClick: () => setSidebarMode(enkeep ? 'official' : 'enkeep'),
       },
-        h('span', { 'data-enkeep-switch-mark': true }, h(EnkeepMark, { size: 16 })),
-        wide ? h('span', { 'data-enkeep-switch-label': true }, label) : null)
+        h('span', { 'data-enkeep-switch-mark': true }, h(EnkeepMark, { size: 16 })))
     }
 
     // Config-driven double mode. The mechanism is ds-bot's: registering into a
@@ -4491,12 +4528,29 @@ window.__ModuleLoader__.load({
       reconcile()
       // Mounted once, independent of mode: without it official mode would be a
       // one-way door (the config is persisted, so a reload keeps it).
-      const stopSwitch = guard('sidebar.footer.action', () => ctx.slots.register({
-        name: 'sidebar.footer.action',
-        id: 'enkeep-switch',
-        order: -300,
-        inject: () => ({ form, setSidebarMode: setMode }),
-      }, EnkeepSwitch))
+      // The `data-enkeep-switch-seat` marker is what lets the footer CSS pull
+      // the action row out of flow; it is set before the seat is registered
+      // (so the first paint already has no extra row) and removed again on
+      // dispose — or immediately if the registration throws, so a failed seat
+      // never leaves the official footer restyled.
+      const stopSwitch = guard('sidebar.footer.action', () => {
+        document.documentElement.setAttribute('data-enkeep-switch-seat', '')
+        try {
+          const stop = ctx.slots.register({
+            name: 'sidebar.footer.action',
+            id: 'enkeep-switch',
+            order: -300,
+            inject: () => ({ form, setSidebarMode: setMode }),
+          }, EnkeepSwitch)
+          return () => {
+            if (typeof stop === 'function') stop()
+            document.documentElement.removeAttribute('data-enkeep-switch-seat')
+          }
+        } catch (error) {
+          document.documentElement.removeAttribute('data-enkeep-switch-seat')
+          throw error
+        }
+      })
       return {
         setMode,
         dispose() {
