@@ -231,7 +231,7 @@ window.__ModuleLoader__.load({
       // 纵向滚动条才会像官方那样紧贴那条竖线。
       '[data-enkeep-sidebar]{',
       'box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:4px;',
-      'padding:6px 0;font-size:13px;color:inherit;}',
+      'padding:0 0 6px;font-size:13px;color:inherit;}',
       // 底部模式切换键：常驻官方 footer 动作列表（两种模式都在），但收成
       // 32×32 图标键。官方 footer 只有「更多」一行，而动作区是排在它上面的
       // 一整行——留在文档流里就白占 32px。做法是把动作区整体移出文档流，
@@ -4644,6 +4644,10 @@ window.__ModuleLoader__.load({
       '[data-enkeep-new-mini]>button:disabled{opacity:.4;cursor:default;}',
       // 大行仅在注入成功后隐藏；注入失败不设该属性，大行保留（回退）。
       'html[data-enkeep-header-new] [data-enkeep-new-row]{display:none;}',
+      // 顶行与「对话」段头之间不留空：官方 logo 行自带 margin-bottom:4px，
+      // Enkeep 模式下把它归零（官方模式不装这张表，不受影响），配合根节点
+      // padding-top:0，段头直接贴着顶行。
+      '[class*="_logoRow"]{margin-bottom:0;}',
       // 收起（rail）时：小按钮与整个活动列表一起隐藏——不可见、不可点、无 hover。
       '[class*="_collapsed"] [data-enkeep-new-mini]{display:none!important;pointer-events:none;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-list]{display:none!important;}',
