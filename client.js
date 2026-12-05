@@ -328,10 +328,17 @@ window.__ModuleLoader__.load({
       // 对话一段常驻；提示词 / 工作区 / 技能三个低频段合成一个页签区（默认提示词）。
       '[data-enkeep-section]{display:flex;flex-direction:column;gap:2px;min-width:0;',
       'padding:0;}',
-      // 上段吃剩余空间（内部滚动），下段按内容自适应但不超过上限；
-      // 下段内容多到超过上限时，只有它自己的内容区滚动。
+      // 回退规则（旧行为）：上段吃剩余空间（内部滚动），下段按内容自适应但不超过
+      // 上限；下段内容多到超过上限时，只有它自己的内容区滚动。
       '[data-enkeep-section="conversations"]{flex:1 1 auto;min-height:96px;}',
       '[data-enkeep-section="bottom"]{flex:0 0 auto;min-height:0;max-height:min(45%, 380px);}',
+      // 上面两条是回退（不支持 max-content 时维持旧行为）。支持时改为内容驱动：
+      // flex-basis 0 让两区先各分一半，max-content 把内容不足一半的一区冻结在
+      // 内容高度，剩余空间自动重分配给另一区；两边都超一半则各一半、各自滚动。
+      '@supports (max-height: max-content){',
+      '[data-enkeep-section="conversations"],[data-enkeep-section="bottom"]{',
+      'flex:1 1 0;min-height:0;max-height:max-content;}',
+      '}',
       '[data-enkeep-section] + [data-enkeep-section]{margin-top:8px;}',
       '[data-enkeep-section-head]{display:flex;align-items:center;gap:6px;',
       'font-size:12px;opacity:1;padding:2px var(--dsh-sidebar-inline-padding, 12px);user-select:none;}',
