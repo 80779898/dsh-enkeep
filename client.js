@@ -4638,8 +4638,8 @@ window.__ModuleLoader__.load({
       'appearance:none;-webkit-appearance:none;border:1px solid var(--dsw-alias-border-l3, rgba(140,140,140,.35));',
       'border-radius:6px;background:transparent;color:inherit;font-size:10px;font-weight:600;line-height:1;',
       'font-family:inherit;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}',
-      '[data-enkeep-new-mini]>button:hover{background:var(--dsw-alias-button-floating-hover, rgba(140,140,140,.14));}',
-      '[data-enkeep-new-mini]>button:active{transform:translateY(1px);}',
+      '[data-enkeep-new-mini]>button:hover:not(:disabled){background:var(--dsw-alias-button-floating-hover, rgba(140,140,140,.14));}',
+      '[data-enkeep-new-mini]>button:active:not(:disabled){transform:translateY(1px);}',
       '[data-enkeep-new-mini]>button:focus-visible{outline:2px solid var(--dsw-alias-state-primary-primary, #4d6bfe);outline-offset:1px;}',
       '[data-enkeep-new-mini]>button:disabled{opacity:.4;cursor:default;}',
       // 大行仅在注入成功后隐藏；注入失败不设该属性，大行保留（回退）。

@@ -480,5 +480,5 @@
   - 行为：+A → `session/create` 请求体 `agentPreset:"dsh-assistant-main"`、+S → `"standard"`，各一次；大行按钮 disabled 置 true/false，小按钮同步 true/false。
   - 模式：切官方 → cluster 0、属性与 style 移除；切回 Enkeep → cluster 1、紧邻、style 恢复。
   - 高度（实施时 17 条对话、20 条提示词）：600 → 230/230；900 → 380/380；1080 → 470/470（底部滚动）；1200 → 470/590（底部滚动，内容 601）；间距 12、横向溢出 0。
-- 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz` → 重装；安装副本 `client.js` SHA256 与源码一致 `B0B0EFF0…`。
+- 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz` → 重装；安装副本 `client.js` SHA256 与源码一致 `8960FD5A…`。
 - 文档：`docs/DETAIL.md` 更新左栏描述并新增 Mini new-session entries in the logo row 条目；`docs/SIDEBAR-NEW-BUTTONS-PLAN.md` 为方案留档（含实施后实测数字）。
