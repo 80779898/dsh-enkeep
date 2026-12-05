@@ -464,3 +464,21 @@
 - 已知取舍：两区都短时余量落在底部区下方（不拉满）；`max-content` 依赖 Chromium，`@supports` 不满足时回退旧行为；极端矮窗（< 约 120px）两区各半可能压到内部头以下。
 - 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz` → 重装；安装副本 SHA256 与源码一致。
 - 文档：`docs/DETAIL.md` 更新左栏描述并新增 Content-driven sidebar split 条目；`docs/SIDEBAR-SPLIT-PLAN.md` 为方案留档。
+
+## 修订三十三：新建入口缩成顶栏 +A / +S，收起时清空侧栏
+
+- 触发：用户「现在侧边栏上面得助手对话和标准对话得按钮太大了，占了很多得地方。我们可以把这两个按钮改成小得，放到隐藏和显示侧边栏得那个按钮得左边，使用+A,+S,,当然隐藏侧边栏得时候，这两个按钮也要隐藏，即使鼠标移动过去也不显示」；补充「隐藏侧边栏的时候，我们现在的那个对话。前面的图标等等还是会显示的。这里也要修改」。
+- 方案：`docs/SIDEBAR-NEW-BUTTONS-PLAN.md`（审核：修订后通过，12 处修正后进入实施）。
+- 改法（`client.js`，+162/−3）：
+  - `HEADER_NEW_CSS` + `installHeaderNewStyle`（独立 style `enkeep-header-new`，随挂载/卸载安装/移除）：容器 `[data-enkeep-new-mini]` 48×28（22+4+22）、按钮 22×22、圆角 6、1px `border-l3`、10px/600；`html[data-enkeep-header-new] [data-enkeep-new-row]{display:none}`；`[class*="_collapsed"] [data-enkeep-new-mini]{display:none!important;pointer-events:none}`；`[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-list]{display:none!important}`。
+  - `installHeaderNew`：按 aria-label（收起/打开侧边栏）找到官方收起按钮，容器插到其左侧；`MutationObserver`（logo 行 childList）维持紧邻收起按钮（React 重渲染会把它挪到首位）；rAF 轮询（2s 上限）等待 logo 行出现，超时降级（不设属性、大行保留）；点击转发到隐藏的大行按钮 `[data-enkeep-new="assistant|standard"]`，复用 `runAction` / busy / `selectedWorkspaceId` / `newSession`；大行按钮 `disabled` 用 `MutationObserver`（attributeFilter disabled + subtree）镜像到小按钮；卸载移除容器、两个观察器、`data-enkeep-header-new` 与 style。
+  - 集成：`createSidebarSurface` 的 `mount` 里 `stopHeaderNew = installHeaderNew()`，`unmount` 里调用并置空；大行渲染与 `[data-enkeep-new-row]` 样式保留（转发目标 + 回退），两处注释改写。
+- 验证（安装副本，无头 Edge 1440×900；`pageerror` / console error 0）：
+  - 顶栏：children `[brand][cluster][toggle]`，cluster `[184,22,48,28]`、toggle `[240,22,28,28]`、brand 216→160、gap 8、横向溢出 0；两按钮 22×22，aria「新建助手模式对话（+A）」/「新建标准模式对话（+S）」；Tab 顺序 brand → +A → +S → 收起。
+  - 大行 `display:none`，列表顶 76（上移 54）；3 次折叠/展开后仍 1 个容器且紧邻 toggle。
+  - rail：cluster `display:none` 0×0、活动列表 `display:none`、`elementFromPoint(24,77)` 不命中列表、Tab 从「打开侧边栏」直接到「切换到官方侧栏」（不经过隐藏按钮）；模式开关与官方设置/账号仍可见。
+  - 行为：+A → `session/create` 请求体 `agentPreset:"dsh-assistant-main"`、+S → `"standard"`，各一次；大行按钮 disabled 置 true/false，小按钮同步 true/false。
+  - 模式：切官方 → cluster 0、属性与 style 移除；切回 Enkeep → cluster 1、紧邻、style 恢复。
+  - 高度（实施时 17 条对话、20 条提示词）：600 → 230/230；900 → 380/380；1080 → 470/470（底部滚动）；1200 → 470/590（底部滚动，内容 601）；间距 12、横向溢出 0。
+- 部署：重打包 → `vendor\dsh-enkeep-0.1.0.tgz` → 重装；安装副本 `client.js` SHA256 与源码一致 `6973C249…`。
+- 文档：`docs/DETAIL.md` 更新左栏描述并新增 Mini new-session entries in the logo row 条目；`docs/SIDEBAR-NEW-BUTTONS-PLAN.md` 为方案留档（含实施后实测数字）。

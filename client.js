@@ -310,7 +310,9 @@ window.__ModuleLoader__.load({
       '[data-enkeep-conversations-scroll],[data-enkeep-bottom-scroll]{flex:1 1 auto;',
       'min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;',
       'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
-      // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
+      // 顶部两个自建入口（回退 + 点击转发目标）：默认被顶栏 22×22 的 +A / +S
+      // 小按钮取代（html[data-enkeep-header-new] 时本行 display:none），只有小
+      // 按钮注入失败时才显示；小按钮点击转发到这里，复用 runAction / busy。
       // 样式对齐官方 `_newSession`：38px 高、radius-md(12)、1px border-l3、
       // elevated 填充、14px/500 标签、14px 图标、hover 用 floating-hover。
       '[data-enkeep-new-row]{display:grid;grid-template-columns:1fr 1fr;gap:6px;',
@@ -3046,8 +3048,10 @@ window.__ModuleLoader__.load({
       // 左栏始终渲染：空会话/空工作区时保留头部动作与空态，不再整条隐藏。
 
       return h('div', { 'data-enkeep-activity-list': true },
-        // 顶部两个自建入口：取代官方「新建会话」整行（该行在 Enkeep 模式下隐藏）。
-        // 助手 / 标准两种新建方式就是本插件原有的能力，直接放在这里，不再塞进小图标行。
+        // 两个新建入口的大按钮行（回退 + 点击转发目标）：默认被顶栏 22×22 的
+        // +A / +S 小按钮取代（html[data-enkeep-header-new] 时 display:none），
+        // 只有小按钮注入失败时才显示；小按钮点击转发到这里，复用下面的
+        // runAction / busy / selectedWorkspaceId / newSession。
         h('div', { 'data-enkeep-new-row': true },
           h('button', {
             type: 'button',
@@ -4616,9 +4620,158 @@ window.__ModuleLoader__.load({
     // child seat shadows it while mounted, and the official content comes back as
     // soon as the registration is disposed. Our single state source is the
     // volatile `sidebarMode` config field.
+    // --- Header mini new-session entries (+A / +S) --------------------------
+    // 大行 [data-enkeep-new-row] 里两个 117×38 的按钮占 54px（38 + 12 底边距 +
+    // 4 区间距），太占地方。这里把两个入口缩成 22×22 的「+A」「+S」，插进官方
+    // logo 行、收起/展开按钮左侧；点击转发到隐藏的大行按钮，复用
+    // runAction / busy / selectedWorkspaceId / newSession，不复制业务逻辑。
+    // 只有小按钮注入成功才隐藏大行（html[data-enkeep-header-new]）；找不到官方
+    // logo 行或收起按钮时保持大行不动，即降级。
+    const HEADER_NEW_STYLE_ID = 'enkeep-header-new'
+    const HEADER_NEW_CSS = [
+      '[data-enkeep-new-mini]{display:flex;align-items:center;gap:4px;height:28px;flex:0 0 auto;}',
+      '[data-enkeep-new-mini]>button{box-sizing:border-box;width:22px;height:22px;padding:0;margin:0;',
+      'appearance:none;-webkit-appearance:none;border:1px solid var(--dsw-alias-border-l3, rgba(140,140,140,.35));',
+      'border-radius:6px;background:transparent;color:inherit;font-size:10px;font-weight:600;line-height:1;',
+      'font-family:inherit;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}',
+      '[data-enkeep-new-mini]>button:hover{background:var(--dsw-alias-button-floating-hover, rgba(140,140,140,.14));}',
+      '[data-enkeep-new-mini]>button:active{transform:translateY(1px);}',
+      '[data-enkeep-new-mini]>button:focus-visible{outline:2px solid var(--dsw-alias-state-primary-primary, #4d6bfe);outline-offset:1px;}',
+      '[data-enkeep-new-mini]>button:disabled{opacity:.4;cursor:default;}',
+      // 大行仅在注入成功后隐藏；注入失败不设该属性，大行保留（回退）。
+      'html[data-enkeep-header-new] [data-enkeep-new-row]{display:none;}',
+      // 收起（rail）时：小按钮与整个活动列表一起隐藏——不可见、不可点、无 hover。
+      '[class*="_collapsed"] [data-enkeep-new-mini]{display:none!important;pointer-events:none;}',
+      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-list]{display:none!important;}',
+    ].join('\n')
+    const HEADER_NEW_ATTR = 'data-enkeep-header-new'
+    const HEADER_NEW_TOGGLE = 'button[aria-label="收起侧边栏"], button[aria-label="打开侧边栏"]'
+    const HEADER_NEW_PRESETS = [
+      ['assistant', '新建助手模式对话', '+A'],
+      ['standard', '新建标准模式对话', '+S'],
+    ]
+
+    function installHeaderNewStyle() {
+      if (typeof document === 'undefined') return () => {}
+      const existing = document.querySelector(`style[data-plugin-css="${HEADER_NEW_STYLE_ID}"]`)
+      if (existing) return () => {}
+      const style = document.createElement('style')
+      style.dataset.plugin = 'dsh-enkeep'
+      style.dataset.pluginCss = HEADER_NEW_STYLE_ID
+      style.textContent = HEADER_NEW_CSS
+      document.head.appendChild(style)
+      return () => style.remove()
+    }
+
+    function installHeaderNew() {
+      if (typeof document === 'undefined') return () => {}
+      const stopStyle = installHeaderNewStyle()
+      let host = null
+      let rowObs = null
+      let busyObs = null
+      let raf = 0
+      let retryUntil = 0
+      let stopped = false
+
+      const bigButton = (preset) => document.querySelector(`[data-enkeep-new="${preset}"]`)
+      const findRow = () => {
+        const toggle = document.querySelector(HEADER_NEW_TOGGLE)
+        return toggle && toggle.parentElement ? toggle.parentElement : null
+      }
+
+      const forward = (preset) => {
+        const target = bigButton(preset)
+        if (!target || target.disabled) return
+        target.click()
+      }
+
+      const createHost = () => {
+        const el = document.createElement('div')
+        el.setAttribute('data-enkeep-new-mini', '')
+        for (const [preset, label, text] of HEADER_NEW_PRESETS) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.setAttribute('data-enkeep-new-mini-preset', preset)
+          button.setAttribute('title', label)
+          button.setAttribute('aria-label', `${label}（${text}）`)
+          button.textContent = text
+          button.addEventListener('click', () => forward(preset))
+          el.appendChild(button)
+        }
+        return el
+      }
+
+      const syncDisabled = () => {
+        if (!host) return
+        for (const [preset] of HEADER_NEW_PRESETS) {
+          const target = bigButton(preset)
+          const button = host.querySelector(`[data-enkeep-new-mini-preset="${preset}"]`)
+          if (button) button.disabled = !!(target && target.disabled)
+        }
+      }
+
+      const bindBusy = () => {
+        const row = document.querySelector('[data-enkeep-new-row]')
+        if (!row) return
+        if (busyObs && busyObs.__row === row) { syncDisabled(); return }
+        if (busyObs) busyObs.disconnect()
+        busyObs = new MutationObserver(syncDisabled)
+        busyObs.__row = row
+        busyObs.observe(row, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
+        syncDisabled()
+      }
+
+      const watchRow = (row) => {
+        if (rowObs && rowObs.__row === row) return
+        if (rowObs) rowObs.disconnect()
+        rowObs = new MutationObserver(() => ensure())
+        rowObs.__row = row
+        rowObs.observe(row, { childList: true })
+      }
+
+      const schedule = () => {
+        if (stopped) return
+        const now = Date.now()
+        if (!retryUntil) retryUntil = now + 2000
+        if (now > retryUntil) return
+        if (raf) cancelAnimationFrame(raf)
+        raf = requestAnimationFrame(() => { raf = 0; ensure() })
+      }
+
+      function ensure() {
+        if (stopped) return
+        const row = findRow()
+        const toggle = row && row.querySelector(HEADER_NEW_TOGGLE)
+        if (!row || !toggle) { schedule(); return }
+        if (!host) host = createHost()
+        // 始终紧贴收起按钮左侧：React 重渲染会把我们挪到首位，这里重插。
+        if (host.parentElement !== row || host.nextElementSibling !== toggle) {
+          row.insertBefore(host, toggle)
+        }
+        bindBusy()
+        watchRow(row)
+        if (!document.documentElement.hasAttribute(HEADER_NEW_ATTR)) {
+          document.documentElement.setAttribute(HEADER_NEW_ATTR, '')
+        }
+      }
+
+      ensure()
+
+      return () => {
+        stopped = true
+        if (raf) cancelAnimationFrame(raf)
+        if (rowObs) rowObs.disconnect()
+        if (busyObs) busyObs.disconnect()
+        if (host && host.parentElement) host.remove()
+        document.documentElement.removeAttribute(HEADER_NEW_ATTR)
+        stopStyle()
+      }
+    }
+
     function createSidebarSurface(ctx, form, actions) {
       let mode = readSidebarMode(form)
       let stopSeats = []
+      let stopHeaderNew = null
       const freePriority = (entries, priority) => {
         const taken = entries.map((entry) => (entry.options && entry.options.priority !== undefined ? entry.options.priority : 0) - 1)
         return Math.min(priority, ...taken)
@@ -4663,12 +4816,18 @@ window.__ModuleLoader__.load({
             useWorkspaces: props.useWorkspaces,
           }), { inject: () => ({ form, actions }) }, releaseSurface),
         ]
+        stopHeaderNew = installHeaderNew()
       }
       const unmount = () => {
         document.documentElement.removeAttribute('data-enkeep-surface')
         const stops = stopSeats
         stopSeats = []
         stops.forEach((stop) => { if (typeof stop === 'function') stop() })
+        if (stopHeaderNew) {
+          const stop = stopHeaderNew
+          stopHeaderNew = null
+          stop()
+        }
       }
       const reconcile = () => {
         if (mode === 'enkeep') {
