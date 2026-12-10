@@ -682,6 +682,70 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
+    // --- Conversation requirements bar（输入框上方、input.dock 文档流内）-----
+    // 每条会话的持久「要求」清单：默认折叠，展开后可读/改/删/新增；数据来自
+    // Host 的会话投影 enkeep-requirements（useProjection），写入走
+    // POST /dsh-enkeep-requirements/apply。宽度与 composer 卡片对齐，条高 24px
+    // 左右，order 210 让它比上一条指令条（200）更靠近输入框。
+    const REQUIREMENTS_STYLE_ID = 'enkeep-requirements'
+    const REQUIREMENTS_CSS = [
+      '[data-enkeep-requirements]{box-sizing:border-box;width:100%;',
+      'max-width:var(--dsh-composer-card-max-width,800px);margin:0 auto -2px;',
+      'position:relative;display:flex;flex-direction:column;pointer-events:auto;font-size:12px;}',
+      '[data-enkeep-requirements-toggle]{display:inline-flex;align-items:center;gap:6px;',
+      'width:100%;box-sizing:border-box;padding:2px 10px;min-height:24px;',
+      'border:1px solid var(--dsw-alias-border-l3);border-radius:8px;',
+      'background:var(--dsw-alias-bg-layer-2,#2a2b2e);',
+      'color:var(--enkeep-fg,var(--dsw-alias-label-primary,#ddd));',
+      'font-size:12px;line-height:1.4;text-align:left;cursor:pointer;}',
+      '[data-enkeep-requirements-toggle]:hover{background:var(--dsw-alias-bg-layer-3,#333);}',
+      '[data-enkeep-requirements-toggle]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
+      '[data-enkeep-requirements-caret]{flex:none;width:10px;opacity:.72;}',
+      '[data-enkeep-requirements-count]{opacity:.72;}',
+      '[data-enkeep-requirements][data-expanded="1"] [data-enkeep-requirements-toggle]{',
+      'border-bottom-left-radius:0;border-bottom-right-radius:0;}',
+      '[data-enkeep-requirements-body]{box-sizing:border-box;width:100%;',
+      'border:1px solid var(--dsw-alias-border-l3);border-top:none;',
+      'border-radius:0 0 8px 8px;background:var(--dsw-alias-bg-layer-2,#2a2b2e);',
+      'max-height:40vh;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;}',
+      '[data-enkeep-requirements-empty]{padding:4px 4px;opacity:.6;}',
+      '[data-enkeep-requirements-row]{box-sizing:border-box;display:flex;align-items:center;gap:6px;min-height:26px;',
+      'padding:2px 4px;border-radius:6px;}',
+      '[data-enkeep-requirements-row]:hover{background:var(--dsw-alias-bg-layer-3);}',
+      '[data-enkeep-requirements-text]{flex:1 1 auto;min-width:0;word-break:break-word;line-height:1.45;',
+      'color:var(--enkeep-fg,var(--dsw-alias-label-primary,#ddd));}',
+      '[data-enkeep-requirements-actions]{display:none;flex:0 0 auto;gap:2px;}',
+      '[data-enkeep-requirements-row]:hover [data-enkeep-requirements-actions],',
+      '[data-enkeep-requirements-row]:focus-within [data-enkeep-requirements-actions]{display:inline-flex;}',
+      '[data-enkeep-requirements-action]{border:1px solid transparent;border-radius:5px;background:transparent;',
+      'color:var(--dsw-alias-label-secondary,#bbb);font-size:12px;line-height:1;padding:3px 6px;cursor:pointer;}',
+      '[data-enkeep-requirements-action]:hover{color:var(--enkeep-fg,var(--dsw-alias-label-primary,#eee));',
+      'background:var(--dsw-alias-bg-layer-4);}',
+      '[data-enkeep-requirements-action]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
+      '[data-enkeep-requirements-input]{flex:1 1 auto;min-width:0;box-sizing:border-box;',
+      'border:1px solid var(--dsw-alias-border-l3);border-radius:6px;',
+      'background:var(--dsw-alias-bg-layer-1,#202124);color:inherit;font:inherit;font-size:12px;padding:3px 8px;}',
+      '[data-enkeep-requirements-input]:focus{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
+      '[data-enkeep-requirements-add]{display:flex;gap:6px;align-items:center;padding:2px 4px;}',
+      '[data-enkeep-requirements-addbtn]{flex:none;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;',
+      'background:transparent;color:inherit;font-size:12px;line-height:1;padding:4px 8px;cursor:pointer;}',
+      '[data-enkeep-requirements-addbtn]:disabled{opacity:.45;cursor:default;}',
+      '[data-enkeep-requirements-error]{padding:2px 4px;font-size:12px;',
+      'color:var(--dsw-alias-state-danger-primary,#d9534f);}',
+    ].join('\n')
+
+    function installRequirementsStyle() {
+      if (typeof document === 'undefined') return () => {}
+      const existing = document.querySelector(`style[data-plugin-css="${REQUIREMENTS_STYLE_ID}"]`)
+      if (existing) return () => {}
+      const style = document.createElement('style')
+      style.dataset.plugin = 'dsh-enkeep'
+      style.dataset.pluginCss = REQUIREMENTS_STYLE_ID
+      style.textContent = REQUIREMENTS_CSS
+      document.head.appendChild(style)
+      return () => style.remove()
+    }
+
     // --- Composer dock row -----------------------------------------------------
     // The dock is `conversation.input.dock`, the composer's bottom row (native
     // stats pills + ContextMeter). We no longer draw anything there — the prompt
@@ -2288,6 +2352,187 @@ window.__ModuleLoader__.load({
           }, '复制')
         )
       )
+    }
+
+    /**
+     * RequirementsDock — 输入框上方的会话级「要求」清单条。
+     * 数据 = 会话投影 enkeep-requirements（Host 折叠会话事件）；写入 = Host 路由。
+     * 投影未注册/快照未到时渲染 null，避免出现一条永远无法工作的空条。
+     */
+    function RequirementsDock({ sessionId, useProjection }) {
+      const [expanded, setExpanded] = React.useState(() => {
+        try {
+          return typeof localStorage !== 'undefined' && localStorage.getItem('enkeep.requirements.expanded') === '1'
+        } catch (error) {
+          return false
+        }
+      })
+      const projection = typeof useProjection === 'function' ? useProjection('enkeep-requirements') : undefined
+      const [newText, setNewText] = React.useState('')
+      const [editingId, setEditingId] = React.useState(null)
+      const [editText, setEditText] = React.useState('')
+      const [pending, setPending] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const errorTimer = React.useRef(null)
+      React.useEffect(() => () => {
+        if (errorTimer.current != null) {
+          clearTimeout(errorTimer.current)
+          errorTimer.current = null
+        }
+      }, [])
+      if (projection === undefined || projection === null) return null
+      const items = Array.isArray(projection.items) ? projection.items : []
+
+      const showError = (message) => {
+        setError(message)
+        if (errorTimer.current != null) clearTimeout(errorTimer.current)
+        errorTimer.current = setTimeout(() => {
+          errorTimer.current = null
+          setError('')
+        }, 3000)
+      }
+      const toggle = () => {
+        const next = !expanded
+        setExpanded(next)
+        try {
+          localStorage.setItem('enkeep.requirements.expanded', next ? '1' : '0')
+        } catch (error) { /* private mode: keep in-memory only */ }
+      }
+      const apply = async (payload, done) => {
+        if (pending) return
+        setPending(true)
+        try {
+          const response = await fetch('/dsh-enkeep-requirements/apply', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-dsh-enkeep-requirements': '1',
+            },
+            body: JSON.stringify({ sessionId, ...payload }),
+          })
+          let data = null
+          try { data = await response.json() } catch (error) { data = null }
+          if (!response.ok || data === null || data.ok !== true) {
+            throw new Error(data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
+          }
+          if (data.duplicate === true) showError('该要求已存在')
+          if (typeof done === 'function') done()
+        } catch (err) {
+          showError(String(err && err.message ? err.message : err))
+        } finally {
+          setPending(false)
+        }
+      }
+      const keyHandler = (save, cancel) => (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          event.stopPropagation()
+          save()
+        } else if (event.key === 'Escape') {
+          event.stopPropagation()
+          cancel()
+        }
+      }
+      const addNew = () => {
+        const text = newText.trim()
+        if (text === '') return
+        apply({ action: 'add', text }, () => setNewText(''))
+      }
+      const saveEdit = () => {
+        if (editingId === null) return
+        const text = editText.trim()
+        if (text === '') {
+          showError('要求不能为空')
+          return
+        }
+        apply({ action: 'update', id: editingId, text }, () => {
+          setEditingId(null)
+          setEditText('')
+        })
+      }
+      const cancelEdit = () => {
+        setEditingId(null)
+        setEditText('')
+      }
+      const rows = items.map((item) => {
+        if (editingId === item.id) {
+          return h('div', { key: item.id, 'data-enkeep-requirements-row': '' },
+            h('input', {
+              'data-enkeep-requirements-input': '',
+              'data-enkeep-requirements-editinput': '',
+              value: editText,
+              maxLength: 200,
+              'aria-label': '修改要求',
+              onChange: (event) => setEditText(event.target.value),
+              onKeyDown: keyHandler(saveEdit, cancelEdit),
+            }),
+            h('button', {
+              'data-enkeep-requirements-action': '',
+              type: 'button',
+              title: '保存',
+              disabled: pending,
+              onClick: saveEdit,
+            }, '保存'))
+        }
+        return h('div', { key: item.id, 'data-enkeep-requirements-row': '' },
+          h('div', { 'data-enkeep-requirements-text': '' }, item.text),
+          h('div', { 'data-enkeep-requirements-actions': '' },
+            h('button', {
+              'data-enkeep-requirements-action': '',
+              type: 'button',
+              title: '编辑这条要求',
+              onClick: () => {
+                setEditingId(item.id)
+                setEditText(item.text)
+              },
+            }, '编辑'),
+            h('button', {
+              'data-enkeep-requirements-action': '',
+              type: 'button',
+              title: '删除这条要求',
+              disabled: pending,
+              onClick: () => apply({ action: 'remove', id: item.id }),
+            }, '删除')))
+      })
+
+      return h('div', {
+        'data-enkeep-requirements': '',
+        'data-expanded': expanded ? '1' : '0',
+      },
+        h('button', {
+          'data-enkeep-requirements-toggle': '',
+          type: 'button',
+          'aria-expanded': expanded ? 'true' : 'false',
+          'aria-label': `要求清单，${items.length} 条`,
+          onClick: toggle,
+        },
+          h('span', { 'data-enkeep-requirements-caret': '' }, expanded ? '▾' : '▸'),
+          h('span', { 'data-enkeep-requirements-title': '' }, '要求'),
+          h('span', { 'data-enkeep-requirements-count': '' }, String(items.length))),
+        expanded
+          ? h('div', { 'data-enkeep-requirements-body': '' },
+            items.length === 0
+              ? h('div', { 'data-enkeep-requirements-empty': '' }, '暂无要求')
+              : rows,
+            h('div', { 'data-enkeep-requirements-add': '' },
+              h('input', {
+                'data-enkeep-requirements-input': '',
+                'data-enkeep-requirements-addinput': '',
+                value: newText,
+                maxLength: 200,
+                placeholder: '添加一条要求，回车保存…',
+                'aria-label': '添加要求',
+                onChange: (event) => setNewText(event.target.value),
+                onKeyDown: keyHandler(addNew, () => setNewText('')),
+              }),
+              h('button', {
+                'data-enkeep-requirements-addbtn': '',
+                type: 'button',
+                disabled: pending || newText.trim() === '',
+                onClick: addNew,
+              }, '添加')),
+            error !== '' ? h('div', { 'data-enkeep-requirements-error': '' }, error) : null)
+          : null)
     }
 
     /** Tiny inline refresh glyph — HeaderIcon has no refresh kind. */
@@ -5197,6 +5442,29 @@ window.__ModuleLoader__.load({
           const stopStyle = installLastPromptStyle()
           return () => { stopStyle() }
         }, 'enkeep: last prompt bar')
+
+        // (3a-requirements) 会话级「要求」清单条：样式 + dock 条目。order 210
+        // 比上一条指令条（200）更靠近输入框；数据由 Host 投影推送，写入走
+        // POST /dsh-enkeep-requirements/apply（不做乐观更新，等投影回来）。
+        ctx.effect(() => {
+          const stopStyle = installRequirementsStyle()
+          let stopDock = null
+          if (typeof ctx.slots?.inject === 'function') {
+            stopDock = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+              name: 'conversation.input.dock',
+              id: 'enkeep-requirements',
+              order: 210,
+              inject: (sessionId) => ({ sessionId }),
+            }, (props) => h(RequirementsDock, {
+              sessionId: props.sessionId,
+              useProjection: props.useProjection,
+            })))
+          }
+          return () => {
+            if (typeof stopDock === 'function') stopDock()
+            stopStyle()
+          }
+        }, 'enkeep: requirements bar')
 
         // (3a-mermaid) Mermaid diagram fit: unconditional <style> install.
         // Matches only .dsh-mmd* elements produced by dsh-mermaid; a dead

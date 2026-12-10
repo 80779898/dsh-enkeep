@@ -26,6 +26,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { installRequirements } from './requirements.js'
 import { createStateStore, STATE_FILE } from './state.js'
 
 export const name = 'enkeep'
@@ -75,6 +76,8 @@ export function apply(ctx, config) {
   installWordRoutes(ctx)
   installSkillRoutes(ctx)
   installStateRoutes(ctx)
+  // 会话级「要求」清单：数据面 + 运行时上下文注入 + 工具，三个安装器各自等待服务。
+  installRequirements(ctx)
 }
 
 // ---------------------------------------------------------------------------
