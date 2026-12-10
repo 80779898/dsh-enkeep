@@ -2,13 +2,28 @@
  * dsh-enkeep — 「要求」清单（Host 侧数据面，双域）。
  *
  * 设计见 docs/REQUIREMENTS-SCOPES-PLAN.md 与 docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md：
- *  - 当前对话：会话事件 `enkeep/requirements-add|update|remove`（append-only 日志，
- *    可回放），由会话投影 `enkeep-requirements` 折叠成 `{ items }`；
+ *  - 当前对话：插件记录 `plugin:enkeep/requirements-add|update|remove`（append-only
+ *    日志，可回放），由会话投影 `enkeep-requirements` 折叠成 `{ items }`；
  *  - 全局：独立文件 `$DSH_HOME/dsh-enkeep-requirements.json`，原子写 + 串行写，
  *    安装时同步读入内存快照（注入是同步函数，不能 await）；
  *  - 客户端通过投影 wire 只读会话状态，写入走 `POST /dsh-enkeep-requirements/apply`；
  *    全局走 `GET/POST /dsh-enkeep-requirements/global[/apply]`；
  *  - 上限只在这里实现一次，工具/路由都必须复用 `validateChange`。
+ *
+ * ⚠️ 会话事件必须走 `appendPluginRecord`（不是 `session.append`）。
+ * 原因：DSH 的会话日志读取路径只接受"已知类型"或"带 `ignorable: true`"的事件
+ * （见 dsh-session-persistence 的 validateStoredEvents）。`Session.append()` 构造
+ * 信封时不会写 `ignorable`，用它写插件私有类型会让日志在**下次重启读取时**
+ * 直接抛 `SessionQueryError: ... unknown to this harness and not marked ignorable`，
+ * 该会话历史打不开，并连带让会话列表 observe 失败、新建会话也失败。
+ * `appendPluginRecord()` 会强制写入 `ignorable: true` 并校验 `plugin:` 命名空间，
+ * 是插件私有状态的唯一正确通道。
+ *
+ * ⚠️ 读取侧**不能**用 `pluginRecordOf()`：它要求类型满足插件记录正则（必须带
+ * `plugin:` 前缀），而阶段 0 数据修补只给旧日志补了 `ignorable: true`、类型仍是
+ * 修复前的 `enkeep/requirements-*`（v4 日志不经 V3→V4 的 `plugin:` 重命名）。
+ * 用 `pluginRecordOf()` 读这些事件恒为 `undefined`，会导致旧会话的需求条目集体消失。
+ * 因此读取侧用本文件的 `kindOf()` 做新旧类型归一化。
  *
  * 本文件不静态 import `@deepseek-ai/dsh-tools`：工具必须用动态 import+try/catch，
  * 保证工具包解析失败不会连累整个 enkeep 插件。
@@ -23,10 +38,21 @@ import path from 'node:path'
 /** 投影 key（客户端 useProjection 用同一个字符串）。 */
 export const REQUIREMENTS_KEY = 'enkeep-requirements'
 
-/** 会话事件类型。 */
-export const EVENT_ADD = 'enkeep/requirements-add'
-export const EVENT_UPDATE = 'enkeep/requirements-update'
-export const EVENT_REMOVE = 'enkeep/requirements-remove'
+/**
+ * 会话事件类型。
+ *
+ * 必须落在 `plugin:` 命名空间（内核正则
+ * `/^plugin:[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/u`），
+ * 且只能通过 `appendPluginRecord` 写入，见文件头注释。
+ */
+export const EVENT_ADD = 'plugin:enkeep/requirements-add'
+export const EVENT_UPDATE = 'plugin:enkeep/requirements-update'
+export const EVENT_REMOVE = 'plugin:enkeep/requirements-remove'
+
+/** 历史事件类型（修复前写入的错误形态）。仅用于 fold 兼容旧日志。 */
+const LEGACY_EVENT_ADD = 'enkeep/requirements-add'
+const LEGACY_EVENT_UPDATE = 'enkeep/requirements-update'
+const LEGACY_EVENT_REMOVE = 'enkeep/requirements-remove'
 
 /** 写入路由与客户端必须携带的请求头（跨站请求无法自定义头）。 */
 export const ROUTE_HEADER = 'x-dsh-enkeep-requirements'
@@ -238,6 +264,24 @@ export function validateChange(state, change, options = {}) {
 }
 
 /**
+ * 归一化事件类型：把新旧两种命名都映射到当前常量。
+ *
+ * 旧日志里存在修复前写入的 `enkeep/requirements-*`（无 `ignorable` 标记，
+ * 已由阶段 0 的数据修补补上标记）；现役写入一律是 `plugin:enkeep/requirements-*`。
+ * 折叠时两者等价，这样修补过的旧会话仍能正确回放其中的条目。
+ *
+ * @param {{type?:string}} event
+ * @returns {string} 当前事件常量，或原始 type（非本功能事件）
+ */
+function kindOf(event) {
+  const type = event?.type
+  if (type === LEGACY_EVENT_ADD) return EVENT_ADD
+  if (type === LEGACY_EVENT_UPDATE) return EVENT_UPDATE
+  if (type === LEGACY_EVENT_REMOVE) return EVENT_REMOVE
+  return type
+}
+
+/**
  * 事件折叠：只处理本功能的事件；其余事件返回同一个 state 引用。
  * 投影服务用 Object.is 比较 view 结果，引用复用可避免每次事件都推送。
  *
@@ -247,7 +291,7 @@ export function validateChange(state, change, options = {}) {
  */
 export function fold(state, event) {
   const base = state !== null && typeof state === 'object' && Array.isArray(state.items) ? state : { items: [] }
-  const type = event?.type
+  const type = kindOf(event)
   const data = event?.data
   if (type === EVENT_ADD) {
     if (data === null || typeof data !== 'object') return base
@@ -283,6 +327,70 @@ export function fold(state, event) {
 /** wire 视图：必须返回同一个 state 引用（见 fold 注释）。 */
 export function view(state) {
   return state
+}
+
+// ---------------------------------------------------------------------------
+// 会话事件写入（唯一的写入通道）
+// ---------------------------------------------------------------------------
+
+/** 延迟解析 `@deepseek-ai/dsh-session`，解析失败只影响写入、不拖垮插件加载。 */
+let sessionModulePromise
+
+/**
+ * 取 `appendPluginRecord`。
+ *
+ * 用动态 import 而不是静态 import：与 `@deepseek-ai/dsh-tools` 同样的取舍，
+ * 包解析失败不能让整个 enkeep 插件起不来。
+ *
+ * 只认具名导出：`@deepseek-ai/dsh-session` 是纯 ESM 具名导出模块，没有 default。
+ * 不走 `module.default?.` 兜底——那只会拿到另一份模块副本，而 `#appendRecord`
+ * 的私有字段访问在跨副本时会抛 `TypeError`。
+ *
+ * 缓存语义：解析失败（包不在）不缓存，允许下次重试；解析成功但未导出
+ * `appendPluginRecord`（内核版本过旧）视为不可恢复，结果保持缓存、不再重试。
+ *
+ * @returns {Promise<(session: any, type: string, data: any) => number>}
+ */
+async function loadAppendPluginRecord() {
+  if (sessionModulePromise === undefined) {
+    sessionModulePromise = import('@deepseek-ai/dsh-session').then(
+      (module) => {
+        const fn = module.appendPluginRecord
+        if (typeof fn !== 'function') {
+          throw new Error(
+            '@deepseek-ai/dsh-session does not export appendPluginRecord (kernel too old; a version providing plugin records is required)',
+          )
+        }
+        return fn
+      },
+      (error) => {
+        // 仅解析失败不缓存，下次重试
+        sessionModulePromise = undefined
+        throw error
+      },
+    )
+  }
+  return sessionModulePromise
+}
+
+/**
+ * 把一条要求变更写成插件记录。
+ *
+ * **只能**走 `appendPluginRecord`：它写入 `ignorable: true` 并强制 `plugin:`
+ * 命名空间，读取方（DSH 重启后）遇到未知类型会跳过而不是拒读整份日志。
+ * 用 `session.append()` 写插件私有类型会让日志在下次启动时被判定为
+ * `SessionQueryError`，见文件头注释。
+ *
+ * @param {{append?: Function}} session 目标会话（根会话或当前会话）
+ * @param {{type: string, data: any}} event `validateChange` 产出的待写事件
+ * @returns {Promise<void>}
+ */
+async function appendRequirementRecord(session, event) {
+  const appendPluginRecord = await loadAppendPluginRecord()
+  const seq = appendPluginRecord(session, event.type, event.data)
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
+    throw new Error(`plugin record append returned an invalid sequence: ${String(seq)}`)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -694,7 +802,7 @@ export function installRequirementsData(ctx, store) {
             return
           }
           try {
-            session.append(result.event.type, result.event.data)
+            await appendRequirementRecord(session, result.event)
           } catch (error) {
             sendJson(res, 409, { ok: false, error: String(error?.message ?? error) })
             return
@@ -876,7 +984,7 @@ export async function installRequirementsTool(ctx, store) {
             return { ok: true, action, scope, duplicate: result.duplicate === true, ...snapshot(root) }
           }
           try {
-            root.append(result.event.type, result.event.data)
+            await appendRequirementRecord(root, result.event)
           } catch (error) {
             return { ok: false, action, scope, error: String(error?.message ?? error), ...snapshot(root) }
           }
