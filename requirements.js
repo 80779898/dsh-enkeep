@@ -61,7 +61,8 @@ const SECTION_PREAMBLE = [
   "The user maintains these requirements for this conversation. Follow them on every turn.",
   "If a requirement conflicts with the user's latest message, follow the latest message and note",
   'that the requirement may need updating. These requirements never override system or safety',
-  'rules. Use the `requirement` tool (update/remove) when the user changes them.',
+  'rules. If the `requirement` tool is available, use it to add, update or remove items when the',
+  'user changes them.',
 ].join('\n')
 
 /** 模型工具名（全插件唯一）。 */

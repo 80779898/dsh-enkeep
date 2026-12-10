@@ -138,7 +138,8 @@ sessionProjections 'enkeep-requirements'（由事件折叠）
 The user maintains these requirements for this conversation. Follow them on every turn.
 If a requirement conflicts with the user's latest message, follow the latest message and
 note that the requirement may need updating. These requirements never override system or
-safety rules. Use the `requirement` tool (update/remove) when the user changes them.
+safety rules. If the `requirement` tool is available, use it to add, update or remove items
+when the user changes them.
 
 1. [r-...] first requirement
 2. [r-...] second requirement
@@ -402,15 +403,21 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
   只在修订记录里注明该文档已过期、不属本次范围。
 - 清理临时脚本/截图/测试会话；提交并推送；`npm pack` → 复制 vendor → 重装
   （`Remove-Item node_modules/dsh-enkeep` + `dsh plugin --profile web add file:...`）。
-- 安装后复验：页面刷新、面板出现、工具在 `request/header` 里、注入生效。
+
+> **部署边界（2026-12-10 起）**：安装/重装/重载/重启运行中的 profile 必须由用户**明确批准**；
+> 默认只提交代码与文档，不触碰运行环境。2026-12-10 18:20 曾因开发期误删
+> `profiles/web/cordis.patch.yml` 触发覆盖，事故记录见
+> `~/.dsh/dsh-profile-config-loss-20261210.md`；此后禁止用配置层追加/删除注释触发重载。
+
+- 安装后复验：页面刷新、面板出现、工具在 `request/header` 里、注入生效（**仅经批准安装后执行**）。
 
 **验收**
 
 1. `git status` 干净；HEAD 与 `origin/main` 同步；提交信息准确。
 2. tarball 内容包含 `index.js`、`client.js`、`requirements.js`、`state.js`、
    `cordis.patch.yml`、`locale/*` 与 `docs`；安装副本的 `index.js`、`client.js`、
-   `requirements.js` 三个 SHA256 与源码一致。
-3. 安装态（非开发态）复跑 S4 的 1/2/4/6 与 S5 的 1/2，全部通过。
+   `requirements.js` 三个 SHA256 与源码一致（安装经批准后核验）。
+3. 安装态（非开发态）复跑 S4 的 1/2/4/6 与 S5 的 1/2，全部通过（安装经批准后执行）。
 4. 文档间的描述与实测一致（上限、order、事件名、路由、面板位置）。
 
 **成功标准**：文档与代码一致、安装副本可复现、刷新即生效。

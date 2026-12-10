@@ -509,7 +509,9 @@
   - S4 DOM 28 项断言全过：折叠 24px / 与 composer 卡片同宽 1096、计数、键盘 Enter 展开/收起、行高 26、无横向溢出、编辑预填与提交、Esc 取消、新增、重复报错（且保留输入）、删除、刷新保持展开/折叠、两标签页 ≤2s 同步、深浅色两套背景、与上一条指令条不重叠、满 20 条展开后在 40vh（360px）内纵向滚动（scrollHeight 640 / clientHeight 359）、`pageerror`/console error 0。复审补测：满 20 条后 UI 内再新增 → 面板显示 `too many requirements (max 20)`、计数不变、输入保留、按钮恢复可用；浅色主题文字 `rgb(15,17,21)` 对背景 `rgb(255,255,255)` 可读。
   - S5 生命周期：`/compact`（真实 `compaction/start|summary|end`）后再发一轮，最新快照（seq 87）仍含两条、`GET state` 不变；日志重放一致；新建 +A 会话计数 0 且注入无要求段；两种侧栏模式切换后条仍在、切回 `sidebarMode: enkeep`（配置文件最终值已核）。
 - 复审（独立复读 diff + 安装态补测）修正：文档数字与实现对齐（断言 28、行数约 650、sessionId ≤128、面板文本 `要求 N`）；a46b 表述改为“模型请求不含该段”而非“provider 从未被调用”；助手预设的限制由 `mainTools` 更正为 `restrict()` 全局工具白名单；重复 add 不再清空输入框；S1-8 归档行为按实测回写。均不影响已验收的数据面/注入/工具路径。
-- 部署：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz` → `dsh plugin --profile web add file:…`；安装副本 `requirements.js` SHA256 `5FD245F4…`、`client.js` `A127A638…` 与源码一致；诊断代码已删除，`.tmp-section.log` 在重载后不再增长。复审后重打并复验安装态（折叠/同宽/行高/重复保留输入/编辑/删除/console 0）。
+- 复审二（2026-12-10 晚，事故后只读复读 + 离线单测）：发现注入包裹语在“没有 `requirement` 工具”的预设（助手 main 的 `restrict()` 白名单）里仍要求模型调用该工具，属误导性指令；改为条件句 “If the `requirement` tool is available, use it …”，`node` 直接 import `renderRequirements` 复核输出正确。本次只改源码，**未安装、未重载、未重启、未改任何运行配置**；运行副本仍是 18:13 的构建。
+- 部署边界：自 2026-12-10 误删 profile 配置事故后，安装/重装/重载/重启一律需用户明确批准（见会话要求第 4 条）；事故与恢复见 `~/.dsh/dsh-profile-config-loss-20261210.md`。
+- 部署：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz` → `dsh plugin --profile web add file:…`；截至 18:13 的安装副本 `requirements.js` SHA256 `5FD245F4…`、`client.js` `A127A638…` 与当时源码一致；复审二后源码 `requirements.js` 为 `73FE49AD…`（未安装，待批准后重打并核验）；诊断代码已删除，`.tmp-section.log` 在重载后不再增长。
 - 已知限制/取舍：
   - 要求以 `runtime-context` 用户角色快照下发（DSH 官方机制），每轮请求都在；快照变化才重写（旧快照保留在历史里，但文本声明 "supersedes earlier"）。
   - 助手 main 预设看不到 `requirement` 工具（预设白名单），只能靠面板维护与注入生效；这是预设自身的工具策略，不是插件缺口。
