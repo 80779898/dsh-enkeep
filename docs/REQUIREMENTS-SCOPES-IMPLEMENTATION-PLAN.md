@@ -237,6 +237,12 @@ This conversation:
 - 运行中的 web（PID 11520，08:54 启动）仍是旧构建：`/dsh-enkeep-requirements/global` 返回 404、旧 `/state` 返回 200；**未重启**，等待用户手动重启。
 - 回滚：停 web 后把备份 `dsh-enkeep/` 复制回 `node_modules/dsh-enkeep`，或 `dsh plugin --profile web add file:C:/Users/mason/.dsh/profiles/web/vendor/dsh-enkeep-0.1.0.tgz`（旧包 SHA256 `CBC16B01…4D2B`）；配置无需回滚（哈希未变）。
 
+**重新打包安装（2026-12-10 23:01）**
+- 目的：用新路径绕开 pnpm `file:` 同 specifier 不重建的问题；版本仍 0.1.0。
+- 新包：`vendor/install-20261210-230108/dsh-enkeep-0.1.0.tgz`（458,835 B，SHA256 `0B2BDCB1…72F2D`），内容与仓库 `4d9f349` 一致。
+- 安装副本五个文件与仓库哈希一致；配置仍 12,268 B / `33ABD327…4238C`；web PID 31308 未重启，`/global` 200。
+- 备份：`~/.dsh/profiles/web/.backups/20261210-230108/`；旧包保留在 `profiles/web/vendor/dsh-enkeep-0.1.0.tgz` 供回滚。
+
 ## 3. 验收矩阵（总表）
 
 | 步骤 | 关键验收 | 证据 |

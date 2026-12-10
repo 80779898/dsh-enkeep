@@ -566,3 +566,11 @@
 - 运行态：web PID 11520 仍为 08:54 启动的旧构建；`GET /dsh-enkeep-requirements/global` 404、旧 `/state` 200，证明**未自动重载**；需用户手动重启后新按钮/新路由才生效。
 - 回滚：停 web → 备份 `dsh-enkeep/` 复制回 `node_modules/dsh-enkeep`；或重新安装旧包 `C:/Users/mason/.dsh/profiles/web/vendor/dsh-enkeep-0.1.0.tgz`（SHA256 `CBC16B01…4D2B`）。配置无需回滚。
 - 未做：重启、安装态 DOM/HTTP 矩阵、现有 4 条迁移（待重启后执行）。
+
+## 修订三十九：清理测试产物与重新打包安装（2026-12-10 23:01）
+
+- 清理：删除 `C:/Users/mason/.dsh/tmp/enkeep-fix-20261210`（E2E/patch/validation 临时脚本与输出）；保留 `~/.dsh/backups/session-patch-20261210-221355/`（6 份会话备份）、`~/.dsh/dsh-incident-review-20261210.md`（复盘报告）和运行日志。
+- 重新打包：`vendor/install-20261210-230108/dsh-enkeep-0.1.0.tgz`，458,835 B，SHA256 `0B2BDCB1…72F2D`；与上一包内容一致，新路径用于绕开 pnpm 对 `file:` 同 specifier 不重建的问题。
+- 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261210-230108/dsh-enkeep-0.1.0.tgz`；安装副本 `requirements.js/client.js/index.js/state.js/package.json` 与仓库 `4d9f349` 哈希全部一致；`cordis.patch.yml` 仍 12,268 B / `33ABD327…4238C`。
+- 运行：web PID 31308 未重启，`GET /dsh-enkeep-requirements/global` 200；安装内容与已加载版本相同，无需重启。
+- 备份：`~/.dsh/profiles/web/.backups/20261210-230108/`（配置/package/lock/旧安装目录）；回滚可用 `profiles/web/vendor/dsh-enkeep-0.1.0.tgz` 旧包。
