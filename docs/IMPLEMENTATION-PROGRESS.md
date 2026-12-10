@@ -540,3 +540,4 @@
 - 部署边界：源码已改但运行副本仍是旧构建；不安装、不重载、不重启、不动 profiles/web/cordis.patch.yml。
 - 补充离线验证：.tmp-req-route-test.mjs 13 项全过（403 缺头、GET 空、global add/duplicate、GET 回读、400/409/413/405、session 400/404/200、session add 事件、双域隔离、未知路径 404）；与 host 14 项一起在验证后删除。
 - 复审修正：移除“关闭时强制回焦按钮”（会抢走用户点外部按钮的焦点）；写操作加 pendingRef，防双击在重渲染前重复提交。
+- 健壮性补充：会话数据优先 useProjection；若某个 surface 未向子 slot 提供投影钩子，回退 GET /state?sessionId=（仅钩子缺失时请求）。浮层提示按页签区分（当前对话只在本对话生效 / 全局对所有对话生效 + 仅根会话可改）。

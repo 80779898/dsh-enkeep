@@ -281,3 +281,4 @@ This conversation:
 6. 打开面板只把焦点移入面板；**关闭时不强制回焦按钮**（避免用户点外部按钮关闭时被抢焦点）。
 7. 离线验证：`.tmp-req-host-test.mjs` 14 项 + `.tmp-req-route-test.mjs` 13 项（403/400/405/409/413、add/duplicate、双域隔离、session 事件）全过；两脚本验证后删除。
 8. 安装态 HTTP/DOM/模型验收留到 Step 9。
+9. 会话数据优先用 `useProjection`；若某个 surface 未把投影钩子传给子 slot，则回退到 `GET /state?sessionId=`（仅在钩子缺失时请求，避免双轮询）。

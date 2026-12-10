@@ -2363,7 +2363,12 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = React.useState(false)
       const [tab, setTab] = React.useState('session')
       const projection = typeof useProjection === 'function' ? useProjection('enkeep-requirements') : undefined
-      const sessionItems = Array.isArray(projection?.items) ? projection.items : []
+      const useProjectionAvailable = typeof useProjection === 'function'
+      const [fallbackSessionItems, setFallbackSessionItems] = React.useState([])
+      const sessionItems = useProjectionAvailable && Array.isArray(projection?.items)
+        ? projection.items
+        : fallbackSessionItems
+      const sessionFallbackSeq = React.useRef(0)
       const [globalItems, setGlobalItems] = React.useState(null)
       const [globalLoading, setGlobalLoading] = React.useState(false)
       const [globalError, setGlobalError] = React.useState('')
@@ -2429,11 +2434,35 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => { loadGlobal() }, [loadGlobal])
 
+      // Some surfaces do not hand a projection hook to child slots. The dock in
+      // older versions always had it; to stay safe on the right slot, fall back
+      // to the REST state route only when the hook is absent (no double polling
+      // on installs that do provide it).
+      const loadSessionFallback = React.useCallback(async () => {
+        if (useProjectionAvailable) return
+        const seq = sessionFallbackSeq.current + 1
+        sessionFallbackSeq.current = seq
+        try {
+          const response = await fetch(`/dsh-enkeep-requirements/state?sessionId=${encodeURIComponent(sessionId)}`, {
+            headers: { 'x-dsh-enkeep-requirements': '1' },
+          })
+          let data = null
+          try { data = await response.json() } catch (err) { data = null }
+          if (seq !== sessionFallbackSeq.current) return
+          if (response.ok && data !== null && data.ok === true && Array.isArray(data.items)) {
+            setFallbackSessionItems(data.items)
+          }
+        } catch (err) { /* panel still usable with the current snapshot */ }
+      }, [sessionId, useProjectionAvailable])
+
+      React.useEffect(() => { loadSessionFallback() }, [loadSessionFallback])
+
       React.useEffect(() => {
         if (!open) return undefined
         loadGlobal()
+        loadSessionFallback()
         return undefined
-      }, [open, loadGlobal])
+      }, [open, loadGlobal, loadSessionFallback])
 
       // Cross-tab: another tab changed the shared global list → refresh.
       React.useEffect(() => {
@@ -2534,6 +2563,8 @@ window.__ModuleLoader__.load({
           if (global) {
             setGlobalItems(Array.isArray(data.items) ? data.items : [])
             try { requirementsBroadcast()?.postMessage({ type: 'changed' }) } catch (err) { /* best-effort */ }
+          } else {
+            loadSessionFallback()
           }
           if (typeof done === 'function') done()
         } catch (err) {
@@ -2642,6 +2673,7 @@ window.__ModuleLoader__.load({
           : globalLoading
             ? '读取中…'
             : '全局要求对所有对话生效；工具中仅根会话可改。'
+      const note = tab === 'global' ? globalNote : '当前对话的要求只在本次对话生效。'
 
       return h('div', { className: 'ekeep-req-root', ref: rootRef },
         h('button', {
@@ -2685,8 +2717,8 @@ window.__ModuleLoader__.load({
                 onClick: () => switchTab(value),
               }, label))),
             h('div', { className: 'ekeep-req-note' },
-              globalNote,
-              globalError !== ''
+              note,
+              tab === 'global' && globalError !== ''
                 ? h('button', { className: 'ekeep-req-action', type: 'button', onClick: loadGlobal }, '重试')
                 : null),
             activeItems.length === 0
