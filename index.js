@@ -55,6 +55,8 @@ export const Config = Schema.object({
   dispatchItemLimit: Schema.number().step(1).min(1).max(200).default(10).volatile(),
   // 常用词入口：是否在 composer 显示常用词触发按钮。volatile 便于设置页即时切换。
   showCommonWords: Schema.boolean().default(true).volatile(),
+  // 要求入口：是否在 composer 显示「要求」触发按钮。volatile：设置页即时生效。
+  showRequirements: Schema.boolean().default(true).volatile(),
   // composer dock 上的「排队发送 / 插话发送」双按钮。volatile：设置页即时生效。
   showSendModeButtons: Schema.boolean().default(true).volatile(),
 })
@@ -69,15 +71,17 @@ export function apply(ctx, config) {
     const itemLimit = config.activityItemLimit.get()
     const dispatchLimit = config.dispatchItemLimit.get()
     const words = config.showCommonWords.get()
+    const requirements = config.showRequirements.get()
     const sendMode = config.showSendModeButtons.get()
-    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, sendMode)
+    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s showRequirements=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, requirements, sendMode)
   })
 
   installWordRoutes(ctx)
   installSkillRoutes(ctx)
   installStateRoutes(ctx)
-  // 会话级「要求」清单：数据面 + 运行时上下文注入 + 工具，三个安装器各自等待服务。
-  installRequirements(ctx)
+  // 双域「要求」：会话域（事件+投影）+ 全局域（独立文件），数据面/注入/工具各自等待服务。
+  // 全局文件放在 $DSH_HOME，与词库同级；显式传 homeDir，避免 requirements.js 猜路径。
+  installRequirements(ctx, { homeDir: dshHome() })
 }
 
 // ---------------------------------------------------------------------------

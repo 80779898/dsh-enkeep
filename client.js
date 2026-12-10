@@ -682,57 +682,47 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
-    // --- Conversation requirements bar（输入框上方、input.dock 文档流内）-----
-    // 每条会话的持久「要求」清单：默认折叠，展开后可读/改/删/新增；数据来自
-    // Host 的会话投影 enkeep-requirements（useProjection），写入走
-    // POST /dsh-enkeep-requirements/apply。宽度与 composer 卡片对齐，条高 24px
-    // 左右，order 210 让它比上一条指令条（200）更靠近输入框。
+    // --- Requirements trigger + panel（输入框右侧，仿「常用词」）-------------
+    // 双域：当前对话（会话投影 enkeep-requirements）+ 全局（GET/POST
+    // /dsh-enkeep-requirements/global[/apply]）。触发按钮在 conversation.input.right
+    // （order 29，28px），面板是 position:fixed 浮层，宽度跟随 composer 卡片。
     const REQUIREMENTS_STYLE_ID = 'enkeep-requirements'
     const REQUIREMENTS_CSS = [
-      '[data-enkeep-requirements]{box-sizing:border-box;width:100%;',
-      'max-width:var(--dsh-composer-card-max-width,800px);margin:0 auto -2px;',
-      'position:relative;display:flex;flex-direction:column;pointer-events:auto;font-size:12px;}',
-      '[data-enkeep-requirements-toggle]{display:inline-flex;align-items:center;gap:6px;',
-      'width:100%;box-sizing:border-box;padding:2px 10px;min-height:24px;',
-      'border:1px solid var(--dsw-alias-border-l3);border-radius:8px;',
-      'background:var(--dsw-alias-bg-layer-2,#2a2b2e);',
-      'color:var(--enkeep-fg,var(--dsw-alias-label-primary,#ddd));',
-      'font-size:12px;line-height:1.4;text-align:left;cursor:pointer;}',
-      '[data-enkeep-requirements-toggle]:hover{background:var(--dsw-alias-bg-layer-3,#333);}',
-      '[data-enkeep-requirements-toggle]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
-      '[data-enkeep-requirements-caret]{flex:none;width:10px;opacity:.72;}',
-      '[data-enkeep-requirements-count]{opacity:.72;}',
-      '[data-enkeep-requirements][data-expanded="1"] [data-enkeep-requirements-toggle]{',
-      'border-bottom-left-radius:0;border-bottom-right-radius:0;}',
-      '[data-enkeep-requirements-body]{box-sizing:border-box;width:100%;',
-      'border:1px solid var(--dsw-alias-border-l3);border-top:none;',
-      'border-radius:0 0 8px 8px;background:var(--dsw-alias-bg-layer-2,#2a2b2e);',
-      'max-height:40vh;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;}',
-      '[data-enkeep-requirements-empty]{padding:4px 4px;opacity:.6;}',
-      '[data-enkeep-requirements-row]{box-sizing:border-box;display:flex;align-items:center;gap:6px;min-height:26px;',
-      'padding:2px 4px;border-radius:6px;}',
-      '[data-enkeep-requirements-row]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      '[data-enkeep-requirements-text]{flex:1 1 auto;min-width:0;word-break:break-word;line-height:1.45;',
-      'color:var(--enkeep-fg,var(--dsw-alias-label-primary,#ddd));}',
-      '[data-enkeep-requirements-actions]{display:none;flex:0 0 auto;gap:2px;}',
-      '[data-enkeep-requirements-row]:hover [data-enkeep-requirements-actions],',
-      '[data-enkeep-requirements-row]:focus-within [data-enkeep-requirements-actions]{display:inline-flex;}',
-      '[data-enkeep-requirements-action]{border:1px solid transparent;border-radius:5px;background:transparent;',
-      'color:var(--dsw-alias-label-secondary,#bbb);font-size:12px;line-height:1;padding:3px 6px;cursor:pointer;}',
-      '[data-enkeep-requirements-action]:hover{color:var(--enkeep-fg,var(--dsw-alias-label-primary,#eee));',
-      'background:var(--dsw-alias-bg-layer-4);}',
-      '[data-enkeep-requirements-action]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
-      '[data-enkeep-requirements-input]{flex:1 1 auto;min-width:0;box-sizing:border-box;',
-      'border:1px solid var(--dsw-alias-border-l3);border-radius:6px;',
-      'background:var(--dsw-alias-bg-layer-1,#202124);color:inherit;font:inherit;font-size:12px;padding:3px 8px;}',
-      '[data-enkeep-requirements-input]:focus{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
-      '[data-enkeep-requirements-add]{display:flex;gap:6px;align-items:center;padding:2px 4px;}',
-      '[data-enkeep-requirements-addbtn]{flex:none;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;',
-      'background:transparent;color:inherit;font-size:12px;line-height:1;padding:4px 8px;cursor:pointer;}',
-      '[data-enkeep-requirements-addbtn]:disabled{opacity:.45;cursor:default;}',
-      '[data-enkeep-requirements-error]{padding:2px 4px;font-size:12px;',
-      'color:var(--dsw-alias-state-danger-primary,#d9534f);}',
+      '.ekeep-req-root{position:relative;display:inline-flex;align-items:center;flex:none;color:var(--enkeep-fg, var(--dsw-alias-label-primary));}',
+      '.ekeep-req-trigger{height:28px;min-width:28px;box-sizing:border-box;padding:0 7px;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:none;border-radius:24px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;outline:none}',
+      '.ekeep-req-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.ekeep-req-trigger:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-border-l3)}',
+      '.ekeep-req-triggerLabel{font-size:12px;line-height:1}',
+      '.ekeep-req-badge{min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:16px}',
+      '.ekeep-req-badgeZero{opacity:.45}',
+      '.ekeep-req-panel{position:fixed;z-index:40;box-sizing:border-box;max-height:min(500px,calc(100vh - 120px));border:1px solid var(--dsw-alias-border-inverted);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-shadow-lv3);color:var(--enkeep-fg, var(--dsw-alias-label-primary));--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border-radius:12px;flex-direction:column;padding:4px;display:flex;overflow:hidden;animation:ekeep-req-slideUp .14s ease-out}',
+      '@keyframes ekeep-req-slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}',
+      '.ekeep-req-tabs{flex:none;display:flex;align-items:center;gap:2px;padding:2px 2px 4px}',
+      '.ekeep-req-tab{height:26px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:26px;cursor:pointer;outline:none}',
+      '.ekeep-req-tab:hover{color:var(--enkeep-fg, var(--dsw-alias-label-primary));background:var(--dsw-alias-interactive-bg-hover)}',
+      '.ekeep-req-tab:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-border-l3)}',
+      '.ekeep-req-tabActive{color:var(--enkeep-fg, var(--dsw-alias-label-primary));background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2)}',
+      '.ekeep-req-list{list-style:none;margin:0;padding:0;flex:0 1 auto;min-height:0;max-height:340px;overflow-y:auto}',
+      '.ekeep-req-row{display:flex;align-items:center;gap:4px;border-radius:8px;min-height:32px}',
+      '.ekeep-req-row:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.ekeep-req-text{flex:auto;min-width:0;box-sizing:border-box;padding:6px 4px 6px 10px;font-size:13px;line-height:20px;word-break:break-word}',
+      '.ekeep-req-actions{flex:none;display:inline-flex;align-items:center;gap:2px;opacity:0;transition:opacity .1s}',
+      '.ekeep-req-row:hover .ekeep-req-actions,.ekeep-req-actions:focus-within{opacity:1}',
+      '.ekeep-req-action{height:24px;padding:0 6px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:24px;cursor:pointer}',
+      '.ekeep-req-action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--enkeep-fg, var(--dsw-alias-label-primary))}',
+      '.ekeep-req-action:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px}',
+      '.ekeep-req-del:hover{background:var(--dsw-alias-interactive-bg-hover-danger);color:var(--dsw-alias-state-error-primary)}',
+      '.ekeep-req-empty{color:var(--dsw-alias-label-tertiary);padding:10px;font-size:13px;line-height:20px}',
+      '.ekeep-req-input{flex:auto;min-width:0;box-sizing:border-box;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-specific-input-major);color:var(--enkeep-fg, var(--dsw-alias-label-primary));font-size:13px;line-height:20px;outline:none}',
+      '.ekeep-req-input:focus{box-shadow:0 0 0 2px var(--dsw-alias-border-l3)}',
+      '.ekeep-req-addRow{display:flex;align-items:center;gap:6px;padding:4px 2px;flex:none}',
+      '.ekeep-req-confirm{flex:none;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);color:var(--enkeep-fg, var(--dsw-alias-label-primary));font-size:12px;font-weight:500;cursor:pointer}',
+      '.ekeep-req-confirm:hover:not(:disabled){border-color:var(--dsw-alias-border-l3)}',
+      '.ekeep-req-confirm:disabled{opacity:.5;cursor:default}',
+      '.ekeep-req-error{padding:2px 4px;font-size:12px;color:var(--dsw-alias-state-danger-primary,#d9534f)}',
+      '.ekeep-req-note{padding:2px 6px 4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption)}',
     ].join('\n')
+
 
     function installRequirementsStyle() {
       if (typeof document === 'undefined') return () => {}
@@ -2355,33 +2345,47 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * RequirementsDock — 输入框上方的会话级「要求」清单条。
-     * 数据 = 会话投影 enkeep-requirements（Host 折叠会话事件）；写入 = Host 路由。
-     * 投影未注册/快照未到时渲染 null，避免出现一条永远无法工作的空条。
+     * RequirementsButton — 输入框右侧的「要求」入口（仿「常用词」）。
+     * 点击弹全宽浮层，`当前对话 / 全局` 两个页签；写入不做乐观更新。
+     * 当前对话 = 会话投影；全局 = GET/POST 全局路由 + BroadcastChannel 同步。
      */
-    function RequirementsDock({ sessionId, useProjection }) {
-      const [expanded, setExpanded] = React.useState(() => {
-        try {
-          return typeof localStorage !== 'undefined' && localStorage.getItem('enkeep.requirements.expanded') === '1'
-        } catch (error) {
-          return false
+    let requirementsChannel = null
+    function requirementsBroadcast() {
+      try {
+        if (requirementsChannel === null && typeof BroadcastChannel !== 'undefined') {
+          requirementsChannel = new BroadcastChannel('enkeep-requirements')
         }
-      })
+      } catch (error) { /* not available: cross-tab sync is best-effort */ }
+      return requirementsChannel
+    }
+
+    function RequirementsButton({ sessionId, useProjection }) {
+      const [open, setOpen] = React.useState(false)
+      const [tab, setTab] = React.useState('session')
       const projection = typeof useProjection === 'function' ? useProjection('enkeep-requirements') : undefined
+      const sessionItems = Array.isArray(projection?.items) ? projection.items : []
+      const [globalItems, setGlobalItems] = React.useState(null)
+      const [globalLoading, setGlobalLoading] = React.useState(false)
+      const [globalError, setGlobalError] = React.useState('')
+      const [globalUnavailable, setGlobalUnavailable] = React.useState(false)
       const [newText, setNewText] = React.useState('')
       const [editingId, setEditingId] = React.useState(null)
       const [editText, setEditText] = React.useState('')
       const [pending, setPending] = React.useState(false)
+      const pendingRef = React.useRef(false)
       const [error, setError] = React.useState('')
       const errorTimer = React.useRef(null)
+      const rootRef = React.useRef(null)
+      const panelRef = React.useRef(null)
+      const triggerRef = React.useRef(null)
+      const requestSeq = React.useRef(0)
+
       React.useEffect(() => () => {
         if (errorTimer.current != null) {
           clearTimeout(errorTimer.current)
           errorTimer.current = null
         }
       }, [])
-      if (projection === undefined || projection === null) return null
-      const items = Array.isArray(projection.items) ? projection.items : []
 
       const showError = (message) => {
         setError(message)
@@ -2391,27 +2395,134 @@ window.__ModuleLoader__.load({
           setError('')
         }, 3000)
       }
-      const toggle = () => {
-        const next = !expanded
-        setExpanded(next)
+
+      const loadGlobal = React.useCallback(async () => {
+        const seq = requestSeq.current + 1
+        requestSeq.current = seq
+        setGlobalLoading(true)
+        setGlobalError('')
         try {
-          localStorage.setItem('enkeep.requirements.expanded', next ? '1' : '0')
-        } catch (error) { /* private mode: keep in-memory only */ }
-      }
-      const apply = async (payload, done) => {
-        if (pending) return
+          const response = await fetch('/dsh-enkeep-requirements/global', {
+            headers: { 'x-dsh-enkeep-requirements': '1' },
+          })
+          let data = null
+          try { data = await response.json() } catch (err) { data = null }
+          if (seq !== requestSeq.current) return
+          if (response.status === 404) {
+            setGlobalUnavailable(true)
+            setGlobalItems([])
+            return
+          }
+          if (!response.ok || data === null || data.ok !== true) {
+            throw new Error(data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
+          }
+          setGlobalUnavailable(false)
+          setGlobalItems(Array.isArray(data.items) ? data.items : [])
+        } catch (err) {
+          if (seq === requestSeq.current) {
+            setGlobalError(String(err && err.message ? err.message : err))
+          }
+        } finally {
+          if (seq === requestSeq.current) setGlobalLoading(false)
+        }
+      }, [])
+
+      React.useEffect(() => { loadGlobal() }, [loadGlobal])
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        loadGlobal()
+        return undefined
+      }, [open, loadGlobal])
+
+      // Cross-tab: another tab changed the shared global list → refresh.
+      React.useEffect(() => {
+        const channel = requirementsBroadcast()
+        if (channel === null) return undefined
+        const onMessage = () => loadGlobal()
+        channel.addEventListener('message', onMessage)
+        return () => channel.removeEventListener('message', onMessage)
+      }, [loadGlobal])
+
+      // Switching conversations must not keep a stale panel open.
+      React.useEffect(() => {
+        setOpen(false)
+        setEditingId(null)
+        setEditText('')
+        setNewText('')
+        setError('')
+      }, [sessionId])
+
+      // Panel positioning: read composer card rect, write ONLY panel's own style.
+      React.useEffect(() => {
+        if (!open || !panelRef.current) return undefined
+        const p = panelRef.current
+        const r = rootRef.current
+        if (!r) return undefined
+        const c = r.closest('[data-composer-card]') || r.closest('[data-composer-seat]') ||
+          r.closest('[class*="composer"]') || r.parentElement?.parentElement?.parentElement || r.parentElement
+        if (!c) return undefined
+        const u = () => {
+          const q = c.getBoundingClientRect()
+          p.style.left = q.left + 'px'
+          p.style.width = q.width + 'px'
+          p.style.bottom = (window.innerHeight - q.top + 8) + 'px'
+        }
+        u()
+        window.addEventListener('resize', u)
+        return () => window.removeEventListener('resize', u)
+      }, [open])
+
+      // Esc / outside click closes. Do not move focus on close: clicking another
+      // button outside must keep focus where the user put it.
+      React.useEffect(() => {
+        if (!open) return undefined
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            setEditingId(null)
+            setEditText('')
+          }
+        }
+        const onPointer = (event) => {
+          if (rootRef.current !== null && event.target instanceof Node && !rootRef.current.contains(event.target)) {
+            setOpen(false)
+            setEditingId(null)
+            setEditText('')
+          }
+        }
+        window.addEventListener('keydown', onKey)
+        document.addEventListener('mousedown', onPointer)
+        return () => {
+          window.removeEventListener('keydown', onKey)
+          document.removeEventListener('mousedown', onPointer)
+        }
+      }, [open])
+
+      React.useEffect(() => {
+        if (open && panelRef.current !== null) {
+          try { panelRef.current.focus({ preventScroll: true }) } catch (error) { panelRef.current.focus() }
+        }
+      }, [open])
+
+      const apply = async (scope, payload, done) => {
+        // State updates are async: guard with a ref so a double-click cannot
+        // fire two writes before the first render disables the buttons.
+        if (pendingRef.current) return
+        pendingRef.current = true
         setPending(true)
         try {
-          const response = await fetch('/dsh-enkeep-requirements/apply', {
+          const global = scope === 'global'
+          const response = await fetch(global ? '/dsh-enkeep-requirements/global/apply' : '/dsh-enkeep-requirements/apply', {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
               'x-dsh-enkeep-requirements': '1',
             },
-            body: JSON.stringify({ sessionId, ...payload }),
+            body: JSON.stringify(global ? payload : { sessionId, ...payload }),
           })
           let data = null
-          try { data = await response.json() } catch (error) { data = null }
+          try { data = await response.json() } catch (err) { data = null }
           if (!response.ok || data === null || data.ok !== true) {
             throw new Error(data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
           }
@@ -2420,13 +2531,19 @@ window.__ModuleLoader__.load({
             showError('该要求已存在')
             return
           }
+          if (global) {
+            setGlobalItems(Array.isArray(data.items) ? data.items : [])
+            try { requirementsBroadcast()?.postMessage({ type: 'changed' }) } catch (err) { /* best-effort */ }
+          }
           if (typeof done === 'function') done()
         } catch (err) {
           showError(String(err && err.message ? err.message : err))
         } finally {
+          pendingRef.current = false
           setPending(false)
         }
       }
+
       const keyHandler = (save, cancel) => (event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -2437,10 +2554,14 @@ window.__ModuleLoader__.load({
           cancel()
         }
       }
+
+      const activeItems = tab === 'global' ? (globalItems ?? []) : sessionItems
+      const canEdit = tab === 'session' || (!globalUnavailable && !globalLoading)
+
       const addNew = () => {
         const text = newText.trim()
-        if (text === '') return
-        apply({ action: 'add', text }, () => setNewText(''))
+        if (text === '' || !canEdit) return
+        apply(tab, { action: 'add', text }, () => setNewText(''))
       }
       const saveEdit = () => {
         if (editingId === null) return
@@ -2449,7 +2570,7 @@ window.__ModuleLoader__.load({
           showError('要求不能为空')
           return
         }
-        apply({ action: 'update', id: editingId, text }, () => {
+        apply(tab, { action: 'update', id: editingId, text }, () => {
           setEditingId(null)
           setEditText('')
         })
@@ -2458,10 +2579,19 @@ window.__ModuleLoader__.load({
         setEditingId(null)
         setEditText('')
       }
-      const rows = items.map((item) => {
+      const switchTab = (value) => {
+        setTab(value)
+        setEditingId(null)
+        setEditText('')
+        setNewText('')
+        setError('')
+      }
+
+      const rows = activeItems.map((item) => {
         if (editingId === item.id) {
-          return h('div', { key: item.id, 'data-enkeep-requirements-row': '' },
+          return h('li', { key: item.id, className: 'ekeep-req-row', 'data-enkeep-requirements-row': '' },
             h('input', {
+              className: 'ekeep-req-input',
               'data-enkeep-requirements-input': '',
               'data-enkeep-requirements-editinput': '',
               value: editText,
@@ -2471,6 +2601,7 @@ window.__ModuleLoader__.load({
               onKeyDown: keyHandler(saveEdit, cancelEdit),
             }),
             h('button', {
+              className: 'ekeep-req-action',
               'data-enkeep-requirements-action': '',
               type: 'button',
               title: '保存',
@@ -2478,10 +2609,11 @@ window.__ModuleLoader__.load({
               onClick: saveEdit,
             }, '保存'))
         }
-        return h('div', { key: item.id, 'data-enkeep-requirements-row': '' },
-          h('div', { 'data-enkeep-requirements-text': '' }, item.text),
-          h('div', { 'data-enkeep-requirements-actions': '' },
+        return h('li', { key: item.id, className: 'ekeep-req-row', 'data-enkeep-requirements-row': '' },
+          h('div', { className: 'ekeep-req-text', 'data-enkeep-requirements-text': '' }, item.text),
+          h('div', { className: 'ekeep-req-actions', 'data-enkeep-requirements-actions': '' },
             h('button', {
+              className: 'ekeep-req-action',
               'data-enkeep-requirements-action': '',
               type: 'button',
               title: '编辑这条要求',
@@ -2491,51 +2623,96 @@ window.__ModuleLoader__.load({
               },
             }, '编辑'),
             h('button', {
+              className: 'ekeep-req-action ekeep-req-del',
               'data-enkeep-requirements-action': '',
               type: 'button',
               title: '删除这条要求',
-              disabled: pending,
-              onClick: () => apply({ action: 'remove', id: item.id }),
+              disabled: pending || !canEdit,
+              onClick: () => apply(tab, { action: 'remove', id: item.id }),
             }, '删除')))
       })
 
-      return h('div', {
-        'data-enkeep-requirements': '',
-        'data-expanded': expanded ? '1' : '0',
-      },
+      const total = sessionItems.length + (globalItems === null ? 0 : globalItems.length)
+      const globalCount = globalItems === null ? '…' : String(globalItems.length)
+      const emptyText = tab === 'global' ? '全局还没有要求' : '当前对话还没有要求'
+      const globalNote = globalUnavailable
+        ? '宿主未启用全局要求（请升级 dsh-enkeep）'
+        : globalError !== ''
+          ? `全局读取失败：${globalError}`
+          : globalLoading
+            ? '读取中…'
+            : '全局要求对所有对话生效；工具中仅根会话可改。'
+
+      return h('div', { className: 'ekeep-req-root', ref: rootRef },
         h('button', {
-          'data-enkeep-requirements-toggle': '',
+          className: 'ekeep-req-trigger',
+          'data-enkeep-requirements-trigger': '',
           type: 'button',
-          'aria-expanded': expanded ? 'true' : 'false',
-          'aria-label': `要求清单，${items.length} 条`,
-          onClick: toggle,
+          ref: triggerRef,
+          title: `要求（全局 ${globalItems === null ? '…' : globalItems.length} / 当前 ${sessionItems.length}）`,
+          'aria-label': `要求清单，全局 ${globalItems === null ? 0 : globalItems.length} 条，当前 ${sessionItems.length} 条`,
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open ? 'true' : 'false',
+          onMouseDown: (event) => event.preventDefault(),
+          onClick: () => {
+            if (open) {
+              setEditingId(null)
+              setEditText('')
+            }
+            setOpen((value) => !value)
+          },
         },
-          h('span', { 'data-enkeep-requirements-caret': '' }, expanded ? '▾' : '▸'),
-          h('span', { 'data-enkeep-requirements-title': '' }, '要求'),
-          h('span', { 'data-enkeep-requirements-count': '' }, String(items.length))),
-        expanded
-          ? h('div', { 'data-enkeep-requirements-body': '' },
-            items.length === 0
-              ? h('div', { 'data-enkeep-requirements-empty': '' }, '暂无要求')
-              : rows,
-            h('div', { 'data-enkeep-requirements-add': '' },
+          h('span', { className: 'ekeep-req-triggerLabel' }, '要求'),
+          h('span', { className: 'ekeep-req-badge' + (total === 0 ? ' ekeep-req-badgeZero' : '') }, String(total))),
+        open
+          ? h('div', {
+            ref: panelRef,
+            className: 'ekeep-req-panel',
+            'data-enkeep-requirements-panel': '',
+            role: 'dialog',
+            'aria-label': '要求',
+            tabIndex: -1,
+            onMouseDown: (event) => event.stopPropagation(),
+          },
+            h('div', { className: 'ekeep-req-tabs', role: 'tablist', 'aria-label': '要求范围' },
+              [['session', `当前对话 ${sessionItems.length}`], ['global', `全局 ${globalCount}`]].map(([value, label]) => h('button', {
+                key: value,
+                className: 'ekeep-req-tab' + (tab === value ? ' ekeep-req-tabActive' : ''),
+                'data-enkeep-requirements-tab': value,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': tab === value ? 'true' : 'false',
+                onClick: () => switchTab(value),
+              }, label))),
+            h('div', { className: 'ekeep-req-note' },
+              globalNote,
+              globalError !== ''
+                ? h('button', { className: 'ekeep-req-action', type: 'button', onClick: loadGlobal }, '重试')
+                : null),
+            activeItems.length === 0
+              ? h('div', { className: 'ekeep-req-empty' }, emptyText)
+              : h('ul', { className: 'ekeep-req-list' }, rows),
+            h('div', { className: 'ekeep-req-addRow' },
               h('input', {
+                className: 'ekeep-req-input',
                 'data-enkeep-requirements-input': '',
                 'data-enkeep-requirements-addinput': '',
                 value: newText,
                 maxLength: 200,
-                placeholder: '添加一条要求，回车保存…',
-                'aria-label': '添加要求',
+                disabled: !canEdit,
+                placeholder: tab === 'global' ? '添加一条全局要求，回车保存…' : '添加一条要求，回车保存…',
+                'aria-label': tab === 'global' ? '添加全局要求' : '添加要求',
                 onChange: (event) => setNewText(event.target.value),
                 onKeyDown: keyHandler(addNew, () => setNewText('')),
               }),
               h('button', {
+                className: 'ekeep-req-confirm',
                 'data-enkeep-requirements-addbtn': '',
                 type: 'button',
-                disabled: pending || newText.trim() === '',
+                disabled: pending || !canEdit || newText.trim() === '',
                 onClick: addNew,
               }, '添加')),
-            error !== '' ? h('div', { 'data-enkeep-requirements-error': '' }, error) : null)
+            error !== '' ? h('div', { className: 'ekeep-req-error', 'data-enkeep-requirements-error': '' }, error) : null)
           : null)
     }
 
@@ -5177,6 +5354,7 @@ window.__ModuleLoader__.load({
       const sidebarMode = readSidebarMode(form)
       const darkTone = readDarkTextTone(form)
       const showWords = value.showCommonWords !== false
+      const showRequirements = value.showRequirements !== false
       const showSendMode = value.showSendModeButtons !== false
       const wide = value.chatWidth === 'wide'
       const hoursRaw = Number(value.activityWindowHours)
@@ -5283,6 +5461,9 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showWords, onChange: (e) => set('showCommonWords', e.target.checked) }),
             h('span', null, '显示常用词按钮（输入框右侧）')),
+          h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            h('input', { type: 'checkbox', checked: showRequirements, onChange: (e) => set('showRequirements', e.target.checked) }),
+            h('span', null, '显示要求按钮（输入框右侧）')),
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showSendMode, onChange: (e) => set('showSendModeButtons', e.target.checked) }),
             h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')))
@@ -5447,28 +5628,41 @@ window.__ModuleLoader__.load({
           return () => { stopStyle() }
         }, 'enkeep: last prompt bar')
 
-        // (3a-requirements) 会话级「要求」清单条：样式 + dock 条目。order 210
-        // 比上一条指令条（200）更靠近输入框；数据由 Host 投影推送，写入走
-        // POST /dsh-enkeep-requirements/apply（不做乐观更新，等投影回来）。
+        // (3a-requirements) 「要求」入口：输入框右侧 28px 按钮（order 29，紧挨
+        // 常用词），点击弹全宽浮层，`当前对话 / 全局` 两页签。数据：会话投影 +
+        // 全局路由；配置 showRequirements 控制按钮显示。旧的 dock 独立行已移除。
         ctx.effect(() => {
           const stopStyle = installRequirementsStyle()
-          let stopDock = null
-          if (typeof ctx.slots?.inject === 'function') {
-            stopDock = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-              name: 'conversation.input.dock',
-              id: 'enkeep-requirements',
-              order: 210,
-              inject: (sessionId) => ({ sessionId }),
-            }, (props) => h(RequirementsDock, {
-              sessionId: props.sessionId,
-              useProjection: props.useProjection,
-            })))
+          const reqForm = ctx.configForms && typeof ctx.configForms.get === 'function'
+            ? ctx.configForms.get(NAMESPACE) : undefined
+          let stopButton = null
+          const sync = () => {
+            const want = reqForm === undefined
+              ? true
+              : (reqForm.getSnapshot().value || {}).showRequirements !== false
+            if (want && stopButton === null) {
+              stopButton = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+                name: 'conversation.input.right',
+                id: 'enkeep-requirements',
+                order: 29,
+              }, (props) => h(RequirementsButton, {
+                sessionId: props.sessionId,
+                useProjection: props.useProjection,
+              })))
+            } else if (!want && stopButton !== null) {
+              const stop = stopButton
+              stopButton = null
+              stop()
+            }
           }
+          const stopSub = reqForm === undefined ? null : reqForm.subscribe(sync)
+          sync()
           return () => {
-            if (typeof stopDock === 'function') stopDock()
+            if (typeof stopSub === 'function') stopSub()
+            if (typeof stopButton === 'function') stopButton()
             stopStyle()
           }
-        }, 'enkeep: requirements bar')
+        }, 'enkeep: requirements button')
 
         // (3a-mermaid) Mermaid diagram fit: unconditional <style> install.
         // Matches only .dsh-mmd* elements produced by dsh-mermaid; a dead

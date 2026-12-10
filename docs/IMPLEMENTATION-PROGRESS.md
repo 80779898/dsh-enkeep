@@ -517,3 +517,26 @@
   - 助手 main 预设看不到 `requirement` 工具（预设白名单），只能靠面板维护与注入生效；这是预设自身的工具策略，不是插件缺口。
   - fork/子代理继承未实测（本轮未触发 fork）；子代理按 `header.parentSession` 上溯根会话的逻辑由单测覆盖。
 - 文档：`docs/DETAIL.md` 新增「Session requirements list」条目；`docs/REQUIREMENTS-PLAN.md` 为方案+审核+实施修订记录。
+
+## 修订三十六：要求清单双域 + 工具栏入口（实现）
+
+- 触发：用户确认方案 A（输入框右侧按钮 + 全宽浮层 + 全局/当前两页签），并定下：全局仅根会话可改、现有 4 条迁移为全局、按钮显示总数。设计见 docs/REQUIREMENTS-SCOPES-PLAN.md，步骤/验收见 docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md。
+- Host（requirements.js，约 890 行）：
+  - 全局域 createGlobalStore({homeDir, logger})：\/dsh-enkeep-requirements.json；安装时 readFileSync 同步读入内存（注入是同步函数），损坏/缺失降级空清单并 warn；apply() 复用 validateChange（前缀 g-）→ tmp+rename 原子写 → 串行队列 → 更新快照与 rev；文件权限/写失败抛给路由，旧文件不被破坏。
+  - 路由新增 GET /dsh-enkeep-requirements/global（{items,count,rev,updatedAt}）与 POST /global/apply（{action,id?,text?}；403/400/405/409/413/500 与 duplicate 同会话域）；会话路由 /state、/apply 未改。
+  - 注入 renderRequirements(global, session)：标题改 ## Requirements (persistent)，两段 Global (all conversations): / This conversation:；同文本去重（会话优先）；两域都空返回空串；优先级「最新用户消息 > 当前 > 全局」写进包裹语。
+  - 工具 requirement 增 scope(session|global，默认 session)；list 返回两域（每条带 scope），输出增 globalCount/sessionCount；全局写仅根会话（rootSessionOf===session 且 origin!=='subagent'），子代理返回可读错误；会话写仍落根会话。
+  - index.js：新增 showRequirements（volatile，默认 true）；installRequirements(ctx,{homeDir:dshHome()})。
+- Client（client.js）：
+  - 删除 RequirementsDock（input.dock order 210）与旧 data-enkeep-requirements-* CSS/localStorage('enkeep.requirements.expanded')；新增 RequirementsButton 注册到 conversation.input.right（order 29，28px 要求 + 总数徽标，tooltip 全局/当前）。
+  - 浮层复用常用词几何（fixed、card 宽、bottom=input top+8、max-height min(500px,100vh-120px)）；两页签 当前对话 N / 全局 G；行内编辑/删除、常驻添加输入（Enter 保存、Esc 取消）、空态、3s 错误、Esc/外点关闭、关闭回焦；不做乐观更新。
+  - 全局：挂载与打开时 GET；写后以响应回填并 BroadcastChannel('enkeep-requirements') 通知其它标签重拉；读取中/失败(可重试)/旧宿主 404（禁用添加）三态；会话：useProjection('enkeep-requirements')。
+  - 设置页新增「显示要求按钮（输入框右侧）」；样式前缀 .ekeep-req-*，深/浅色沿用 --enkeep-fg。
+- 离线验证（未安装、未重载、未改运行配置）：
+  - node --check requirements.js / client.js / index.js 通过。
+  - .tmp-req-host-test.mjs 14 项全过：normalize 损坏收敛、add g- 前缀与 rev、重复 no-op、update/remove、409（200 字/20 条/2000 字）、持久化重读、损坏文件恢复、10 并发写串行、validateChange 前缀、renderRequirements 四场景 + 去重 + 特殊字符。
+  - 静态检查：无 RequirementsDock / 旧 localStorage / data-expanded 残留；dock 注册已删，last-prompt(200) 未动；右栏注册 order 29。
+- 未做/待批准：安装副本重打与 SHA256 核验、HTTP 矩阵实跑、DOM 28 项类断言、模型工具 scope 调用、4 条会话要求迁移（全局写入→读回→删会话副本）、跨标签实测——全部属于 Step 9，需用户明确说「安装」后执行。
+- 部署边界：源码已改但运行副本仍是旧构建；不安装、不重载、不重启、不动 profiles/web/cordis.patch.yml。
+- 补充离线验证：.tmp-req-route-test.mjs 13 项全过（403 缺头、GET 空、global add/duplicate、GET 回读、400/409/413/405、session 400/404/200、session add 事件、双域隔离、未知路径 404）；与 host 14 项一起在验证后删除。
+- 复审修正：移除“关闭时强制回焦按钮”（会抢走用户点外部按钮的焦点）；写操作加 pendingRef，防双击在重渲染前重复提交。

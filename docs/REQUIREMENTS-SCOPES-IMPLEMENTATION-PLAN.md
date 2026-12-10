@@ -4,6 +4,7 @@
 > 本文件只规划**步骤、内容、技术与验收标准**，不含时间估算。
 > 实施门禁：**只改仓库代码与文档**；不安装、不重载、不重启、不修改任何运行配置。
 > 安装/端到端验证必须等用户明确说「安装」后另行执行（见 Step 9）。
+> 实施状态：Step 1–8 已完成（代码/文档在仓库，离线验收通过）；Step 9 待批准。
 
 ## 0. 基线与约束
 
@@ -145,7 +146,7 @@ This conversation:
 - 新增 `RequirementsButton`（`conversation.input.right`，order 29，28px）：
   - `要求` + 总数徽标；tooltip `全局 G / 当前 S`；`aria-haspopup="dialog"`、`aria-expanded`；`onMouseDown preventDefault`。
 - 浮层 `RequirementsPanel`（沿用常用词几何）：
-  - `position:fixed`，`left/width` = composer 卡片，`bottom = innerHeight - card.top + 8`，`max-height: min(500px, 100vh - 120px)`，`z-index:40`；`role="dialog"`，打开聚焦、关闭回焦按钮。
+  - `position:fixed`，`left/width` = composer 卡片，`bottom = innerHeight - card.top + 8`，`max-height: min(500px, 100vh - 120px)`，`z-index:40`；`role="dialog"`，打开时焦点进入面板；关闭不强制回焦（避免抢走用户点外部按钮的焦点）。
   - 页签：`全局 G` / `当前对话 S`（`aria-pressed`）；列表行（编辑/删除 hover）、添加行、空态、3s 错误提示；Esc/外点关闭；写操作不做乐观更新。
   - 全局数据：打开时 `GET /global`；写后回读；`BroadcastChannel('enkeep-requirements')` 通知其它标签重拉；加载/失败态（旧宿主 404 → 全局页签禁用并提示）。
   - 会话数据：`useProjection('enkeep-requirements')`。
@@ -260,12 +261,23 @@ This conversation:
 
 ## 6. 执行清单（勾选用）
 
-- [ ] Step 1 全局存储核心 + 单测
-- [ ] Step 2 全局路由 + 矩阵
-- [ ] Step 3 注入合并 + 单测
-- [ ] Step 4 工具 scope + 单测
-- [ ] Step 5 按钮 + 浮层 + 配置开关
-- [ ] Step 6 移除旧入口
-- [ ] Step 7 文档 + 提交
-- [ ] Step 8 离线验证 + 审查
+- [x] Step 1 全局存储核心 + 单测（14 项离线检查通过）
+- [x] Step 2 全局路由 + 矩阵（代码完成；HTTP 矩阵待 Step 9 安装后实测）
+- [x] Step 3 注入合并 + 单测（global-only / session-only / both / 去重 / 特殊字符通过）
+- [x] Step 4 工具 scope + 单测（代码与 schema 完成；模型调用待 Step 9）
+- [x] Step 5 按钮 + 浮层 + 配置开关（代码完成；DOM 断言待 Step 9）
+- [x] Step 6 移除旧入口（grep/DOM 静态检查：无 dock 注册与旧选择器）
+- [x] Step 7 文档 + 提交
+- [x] Step 8 离线验证 + 审查
 - [ ] Step 9 安装态验收 + 迁移（需批准）
+
+## 7. 实施记录（与计划的偏差）
+
+1. 添加要求使用**常驻输入行**（不是「＋ 添加」按钮切换），仍满足「底部添加行」；少一次点击。
+2. 注入标题改为 `## Requirements (persistent)`，两段为 `Global (all conversations):` / `This conversation:`；去重规则为「会话优先」。
+3. 全局页签在读取中显示「读取中…」，失败显示可点「重试」；旧宿主 404 时显示「宿主未启用全局要求」并禁用添加。
+4. 全局写入后通过 `BroadcastChannel('enkeep-requirements')` 让其它标签页重拉；跨浏览器重开面板即最新。
+5. 工具输出新增 `scope`、`globalCount`、`sessionCount`；`list` 不带 scope 返回两域。
+6. 打开面板只把焦点移入面板；**关闭时不强制回焦按钮**（避免用户点外部按钮关闭时被抢焦点）。
+7. 离线验证：`.tmp-req-host-test.mjs` 14 项 + `.tmp-req-route-test.mjs` 13 项（403/400/405/409/413、add/duplicate、双域隔离、session 事件）全过；两脚本验证后删除。
+8. 安装态 HTTP/DOM/模型验收留到 Step 9。

@@ -1,15 +1,24 @@
 /**
- * dsh-enkeep — 会话级「要求」清单（Host 侧数据面）。
+ * dsh-enkeep — 「要求」清单（Host 侧数据面，双域）。
  *
- * 设计见 docs/REQUIREMENTS-PLAN.md：
- *  - 存储：会话事件 `enkeep/requirements-add|update|remove`（append-only 日志，
+ * 设计见 docs/REQUIREMENTS-SCOPES-PLAN.md 与 docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md：
+ *  - 当前对话：会话事件 `enkeep/requirements-add|update|remove`（append-only 日志，
  *    可回放），由会话投影 `enkeep-requirements` 折叠成 `{ items }`；
- *  - 客户端通过投影 wire 只读该状态，写入走 `POST /dsh-enkeep-requirements/apply`；
+ *  - 全局：独立文件 `$DSH_HOME/dsh-enkeep-requirements.json`，原子写 + 串行写，
+ *    安装时同步读入内存快照（注入是同步函数，不能 await）；
+ *  - 客户端通过投影 wire 只读会话状态，写入走 `POST /dsh-enkeep-requirements/apply`；
+ *    全局走 `GET/POST /dsh-enkeep-requirements/global[/apply]`；
  *  - 上限只在这里实现一次，工具/路由都必须复用 `validateChange`。
  *
- * 本文件不静态 import `@deepseek-ai/dsh-tools`：工具在 S3 才注册，且必须用
- * 动态 import+try/catch，保证工具包解析失败不会连累整个 enkeep 插件。
+ * 本文件不静态 import `@deepseek-ai/dsh-tools`：工具必须用动态 import+try/catch，
+ * 保证工具包解析失败不会连累整个 enkeep 插件。
  */
+
+import { readFileSync, existsSync } from 'node:fs'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
 
 /** 投影 key（客户端 useProjection 用同一个字符串）。 */
 export const REQUIREMENTS_KEY = 'enkeep-requirements'
@@ -22,6 +31,13 @@ export const EVENT_REMOVE = 'enkeep/requirements-remove'
 /** 写入路由与客户端必须携带的请求头（跨站请求无法自定义头）。 */
 export const ROUTE_HEADER = 'x-dsh-enkeep-requirements'
 export const ROUTE_PREFIX = '/dsh-enkeep-requirements'
+
+/** 全局要求文件名（放在 `$DSH_HOME`，与词库文件同级）。 */
+export const GLOBAL_FILE_NAME = 'dsh-enkeep-requirements.json'
+export const GLOBAL_FILE_VERSION = 1
+export const GLOBAL_ID_PREFIX = 'g-'
+export const SESSION_ID_PREFIX = 'r-'
+
 
 /** 上限：条目数 / 单条字符数 / 全部文本字符数 / 请求体字节数。 */
 export const MAX_ITEMS = 20
@@ -52,31 +68,38 @@ export const CONTEXT_NAME = 'enkeep:requirements'
 export const CONTEXT_ORDER = 900
 
 /** 注入块标题；验收与客户端都按这个字符串判断“有没有要求段”。 */
-export const SECTION_HEADING = '## Conversation requirements (persistent)'
+export const SECTION_HEADING = '## Requirements (persistent)'
+
+export const GLOBAL_SECTION_HEADING = 'Global (all conversations):'
+export const SESSION_SECTION_HEADING = 'This conversation:'
 
 /** 注入块固定包裹语：要求只是数据，不能覆盖系统/安全规则。 */
 const SECTION_PREAMBLE = [
   SECTION_HEADING,
   '',
-  "The user maintains these requirements for this conversation. Follow them on every turn.",
-  "If a requirement conflicts with the user's latest message, follow the latest message and note",
-  'that the requirement may need updating. These requirements never override system or safety',
-  'rules. If the `requirement` tool is available, use it to add, update or remove items when the',
-  'user changes them.',
+  'The user maintains these requirements across conversations (global) and for this conversation.',
+  'Follow them on every turn. Priority when rules conflict: the latest user message, then this',
+  "conversation's requirements, then the global requirements. These requirements never override",
+  'system or safety rules. If the `requirement` tool is available, use it to add, update or remove',
+  'items when the user changes them.',
 ].join('\n')
 
 /** 模型工具名（全插件唯一）。 */
 export const TOOL_NAME = 'requirement'
 
-/** 工具描述：明确“长期要求 vs 一次性指令”，否则模型会把所有话都记进去。 */
+/** 工具描述：明确“长期要求 vs 一次性指令”，以及全局/当前两域的分工。 */
 const TOOL_DESCRIPTION = [
-  "Maintain this conversation's persistent requirements list.",
+  'Maintain the persistent requirements list.',
   'Use it when the user states a lasting requirement, preference, formatting rule, constraint, or',
   'correction that should apply to future turns. Do not record one-off instructions or temporary',
-  'tasks. Each requirement is shown to the user above the composer and injected into every',
-  'request, so keep items short (<=200 chars), self-contained, and non-duplicated.',
-  'Actions: add (with text), update (with id + text), remove (with id), list.',
-  "Use the [id] shown in the requirements block; after a successful change, acknowledge it in one",
+  'tasks. Requirements are injected into every request, so keep items short (<=200 chars),',
+  'self-contained, and non-duplicated.',
+  "Scopes: scope=session (default) stores the requirement for this conversation only; scope=global",
+  'stores it for every conversation and should be used for cross-conversation rules. Global items',
+  'can only be changed from the root conversation (subagents must use scope=session).',
+  'Actions: add (with text), update (with id + text), remove (with id), list (both scopes; pass',
+  'scope to filter). When rules conflict: latest user message > this conversation > global.',
+  'Use the [id] shown in the requirements block; after a successful change, acknowledge it in one',
   'short sentence.',
 ].join('\n')
 
@@ -97,15 +120,15 @@ export function normalizeText(value) {
   return out.replace(/\s+/gu, ' ').trim()
 }
 
-/** 生成一个短 id：`r-<base36 时间戳>-<4 位 base36 随机>`。 */
-function createId(items) {
+/** 生成一个短 id：`<prefix><base36 时间戳>-<4 位 base36 随机>`；全局用 `g-`，会话用 `r-`。 */
+function createId(items, prefix = SESSION_ID_PREFIX) {
   const taken = new Set(items.map((item) => item.id))
   for (let attempt = 0; attempt < 16; attempt += 1) {
     const suffix = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
-    const id = `r-${Date.now().toString(36)}-${suffix}`
+    const id = `${prefix}${Date.now().toString(36)}-${suffix}`
     if (!taken.has(id)) return id
   }
-  return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  return `${prefix}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
 /** 状态只接受 `{ items: Array<{id,text,createdAt}> }`；用于投影 schema 适配。 */
@@ -164,10 +187,12 @@ function totalChars(items) {
  *
  * @param {{items: Array<{id:string,text:string,createdAt:number}>}|undefined} state
  * @param {{action:string, text?:unknown, id?:unknown}} change
+ * @param {{idPrefix?: string}} [options]
  * @returns {{ok:true, event:{type:string,data:object}|null, duplicate?:boolean} | {ok:false, status:number, error:string}}
  */
-export function validateChange(state, change) {
+export function validateChange(state, change, options = {}) {
   const items = itemsOf(state)
+  const idPrefix = typeof options?.idPrefix === 'string' && options.idPrefix !== '' ? options.idPrefix : SESSION_ID_PREFIX
   const action = change?.action
   if (action === 'add') {
     const text = normalizeText(change?.text)
@@ -182,7 +207,7 @@ export function validateChange(state, change) {
     if (totalChars(items) + text.length > MAX_TOTAL_CHARS) {
       return { ok: false, status: 409, error: `requirements text too long (max ${MAX_TOTAL_CHARS} chars)` }
     }
-    return { ok: true, event: { type: EVENT_ADD, data: { id: createId(items), text, createdAt: Date.now() } } }
+    return { ok: true, event: { type: EVENT_ADD, data: { id: createId(items, idPrefix), text, createdAt: Date.now() } } }
   }
   if (action === 'update') {
     const id = typeof change?.id === 'string' ? change.id : ''
@@ -260,6 +285,104 @@ export function view(state) {
   return state
 }
 
+// ---------------------------------------------------------------------------
+// 全局域：$DSH_HOME/dsh-enkeep-requirements.json
+// ---------------------------------------------------------------------------
+
+/** DSH home：环境变量优先，退回 ~/.dsh（与 index.js 同一约定）。 */
+export function dshHome() {
+  return process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+}
+
+/**
+ * 归一化全局文件内容：只接受 `{version, rev, updatedAt, items}`；
+ * 任何损坏/越界都收敛为空清单，绝不抛（注入是同步路径，不能因坏文件中断）。
+ *
+ * @param {unknown} raw
+ */
+export function normalizeGlobalFile(raw) {
+  const empty = { version: GLOBAL_FILE_VERSION, rev: 0, updatedAt: 0, items: [] }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return empty
+  const rev = Number.isFinite(raw.rev) && raw.rev > 0 ? Math.trunc(raw.rev) : 0
+  const updatedAt = Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0
+  const items = []
+  if (Array.isArray(raw.items)) {
+    for (const item of raw.items) {
+      if (items.length >= MAX_ITEMS) break
+      if (item === null || typeof item !== 'object') continue
+      if (typeof item.id !== 'string' || item.id === '') continue
+      if (typeof item.text !== 'string') continue
+      const text = normalizeText(item.text)
+      if (text === '' || text.length > MAX_ITEM_CHARS) continue
+      if (items.some((known) => known.text === text)) continue
+      if (totalChars(items) + text.length > MAX_TOTAL_CHARS) break
+      items.push({
+        id: item.id,
+        text,
+        createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+      })
+    }
+  }
+  return { version: GLOBAL_FILE_VERSION, rev, updatedAt, items }
+}
+
+/**
+ * 全局要求存储。
+ *  - `getState()/getItems()` 同步读内存快照（注入用）；
+ *  - `apply(change)` 异步：复用 `validateChange`（同一套上限/去重）→ 原子写 → 更新快照；
+ *    写入用单 promise 链串行，避免并发写交错；
+ *  - 文件缺失/损坏 → 空清单 + 一次 warn，不抛。
+ *
+ * @param {{homeDir?: string, logger?: {warn?: Function}}} [options]
+ */
+export function createGlobalStore(options = {}) {
+  const dir = typeof options.homeDir === 'string' && options.homeDir !== '' ? options.homeDir : dshHome()
+  const file = path.join(dir, GLOBAL_FILE_NAME)
+  let state = { version: GLOBAL_FILE_VERSION, rev: 0, updatedAt: 0, items: [] }
+  let queue = Promise.resolve()
+
+  try {
+    if (existsSync(file)) {
+      state = normalizeGlobalFile(JSON.parse(readFileSync(file, 'utf8')))
+    }
+  } catch (error) {
+    options.logger?.warn?.('[enkeep] global requirements unreadable, starting empty:', error?.message ?? error)
+  }
+
+  const writeNow = async (next) => {
+    await mkdir(dir, { recursive: true })
+    const tmp = `${file}.tmp`
+    await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+    await rename(tmp, file)
+  }
+
+  const apply = (change) => {
+    const run = queue.then(async () => {
+      const current = state
+      const result = validateChange(current, change, { idPrefix: GLOBAL_ID_PREFIX })
+      if (result.ok === false) return result
+      if (result.event === null) {
+        return { ok: true, duplicate: result.duplicate === true, state: current }
+      }
+      const event = result.event
+      let items
+      if (event.type === EVENT_ADD) items = [...current.items, event.data]
+      else if (event.type === EVENT_UPDATE) items = current.items.map((item) => (item.id === event.data.id ? { ...item, text: event.data.text } : item))
+      else items = current.items.filter((item) => item.id !== event.data.id)
+      const next = { version: GLOBAL_FILE_VERSION, rev: current.rev + 1, updatedAt: Date.now(), items }
+      await writeNow(next)
+      state = next
+      return { ok: true, state: next }
+    })
+    // 队列吞掉自己的失败，调用方拿 run 的 rejection；下一次写仍会执行。
+    queue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  return { file, getState: () => state, getItems: () => state.items, apply }
+}
+
+
 /**
  * 找到会话血缘上的根会话：子代理会话（`header.origin === 'subagent'`）沿
  * `header.parentSession` 上溯；fork 会话（无 origin）事件已随 seed 带入，不再上溯。
@@ -285,25 +408,39 @@ export function rootSessionOf(ctx, session) {
   return current
 }
 
-/**
- * 把条目渲染成运行时上下文里的一段；空清单返回空串（不产生空段）。
- *
- * @param {Array<{id: string, text: string}>} items
- * @returns {string}
- */
-export function renderRequirements(items) {
-  if (!Array.isArray(items) || items.length === 0) return ''
-  const lines = items.map((item, index) => `${index + 1}. [${item.id}] ${item.text}`)
-  return [SECTION_PREAMBLE, '', ...lines].join('\n')
+/** 把一组条目渲染成编号行（1-based，跨段各自编号）。 */
+function renderLines(items) {
+  return items.map((item, index) => `${index + 1}. [${item.id}] ${item.text}`)
 }
 
 /**
- * 安装动态上下文注入（S2）。无 agent / 无条目时返回空串，不污染标题生成等
+ * 把两域合并成一段运行时上下文；两域都空返回空串（不产生空段）。
+ * 去重：同一文本两域都有时只保留“当前对话”那条（会话优先），
+ * 与注入里的优先级说明保持一致。
+ *
+ * @param {Array<{id: string, text: string}>} globalItems
+ * @param {Array<{id: string, text: string}>} sessionItems
+ * @returns {string}
+ */
+export function renderRequirements(globalItems, sessionItems) {
+  const session = Array.isArray(sessionItems) ? sessionItems : []
+  const taken = new Set(session.map((item) => item.text))
+  const global = (Array.isArray(globalItems) ? globalItems : []).filter((item) => !taken.has(item.text))
+  if (global.length === 0 && session.length === 0) return ''
+  const lines = [SECTION_PREAMBLE]
+  if (global.length > 0) lines.push('', GLOBAL_SECTION_HEADING, ...renderLines(global))
+  if (session.length > 0) lines.push('', SESSION_SECTION_HEADING, ...renderLines(session))
+  return lines.join('\n')
+}
+
+/**
+ * 安装动态上下文注入（S2）。无 agent / 两域都空时返回空串，不污染标题生成等
  * 无会话上下文的装配。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {ReturnType<typeof createGlobalStore>} [store]
  */
-export function installRequirementsContext(ctx) {
+export function installRequirementsContext(ctx, store) {
   ctx.effect(() => {
     try {
       const dispose = ctx.systemPrompt.context({
@@ -316,7 +453,8 @@ export function installRequirementsContext(ctx) {
           if (agent === undefined || agent === null) return ''
           const root = rootSessionOf(ctx, agent.session)
           const state = root === undefined || root === null ? undefined : ctx.sessionProjections.stateOf(root, REQUIREMENTS_KEY)
-          return renderRequirements(itemsOf(state))
+          const global = store?.getItems?.() ?? []
+          return renderRequirements(global, itemsOf(state))
         },
       })
       return dispose
@@ -392,12 +530,19 @@ function payloadOf(state) {
 
 /**
  * 安装需求数据面。调用方保证 `sessions` / `sessionProjections` / `webServer`
- * 三个服务都存在（由 ctx.inject 等待）。
+ * 三个服务都存在（由 ctx.inject 等待）。`store` 为全局域存储，缺失时全局路由
+ * 使用空实现（只读空清单、写入返回 500），不影响会话域。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {ReturnType<typeof createGlobalStore>} [store]
  */
-export function installRequirementsData(ctx) {
+export function installRequirementsData(ctx, store) {
   const schema = createStateSchema()
+  const globalStore = store ?? {
+    getItems: () => [],
+    getState: () => ({ items: [], rev: 0, updatedAt: 0 }),
+    apply: async () => ({ ok: false, status: 500, error: 'global requirements store unavailable' }),
+  }
 
   ctx.effect(() => ctx.sessionProjections.register({
     key: REQUIREMENTS_KEY,
@@ -420,6 +565,58 @@ export function installRequirementsData(ctx) {
           sendJson(res, 403, { ok: false, error: 'missing client header' })
           return
         }
+        // ---- 全局域：独立于会话，不要求 sessionId ----
+        if (url.pathname === `${ROUTE_PREFIX}/global`) {
+          if ((req.method ?? 'GET') !== 'GET') {
+            sendJson(res, 405, { ok: false, error: 'method not allowed' })
+            return
+          }
+          const state = globalStore.getState()
+          sendJson(res, 200, { ok: true, items: globalStore.getItems(), count: globalStore.getItems().length, rev: state.rev, updatedAt: state.updatedAt })
+          return
+        }
+        if (url.pathname === `${ROUTE_PREFIX}/global/apply`) {
+          if ((req.method ?? 'POST') !== 'POST') {
+            sendJson(res, 405, { ok: false, error: 'method not allowed' })
+            return
+          }
+          const body = await readBody(req, MAX_BODY)
+          if (body.tooLarge === true) {
+            sendJson(res, 413, { ok: false, error: 'body too large' })
+            return
+          }
+          let parsed
+          try {
+            parsed = body.raw.trim() === '' ? {} : JSON.parse(body.raw)
+          } catch {
+            sendJson(res, 400, { ok: false, error: 'invalid json' })
+            return
+          }
+          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            sendJson(res, 400, { ok: false, error: 'body must be an object' })
+            return
+          }
+          const action = parsed.action
+          if (action !== 'add' && action !== 'update' && action !== 'remove') {
+            sendJson(res, 400, { ok: false, error: 'action must be add, update or remove' })
+            return
+          }
+          let result
+          try {
+            result = await globalStore.apply({ action, id: parsed.id, text: parsed.text })
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: String(error?.message ?? error) })
+            return
+          }
+          if (result.ok === false) {
+            sendJson(res, result.status ?? 409, { ok: false, error: result.error })
+            return
+          }
+          const state = result.state
+          sendJson(res, 200, { ok: true, items: state.items, count: state.items.length, rev: state.rev, updatedAt: state.updatedAt, duplicate: result.duplicate === true })
+          return
+        }
+        // ---- 当前对话域 ----
         if (url.pathname === `${ROUTE_PREFIX}/state`) {
           if ((req.method ?? 'GET') !== 'GET') {
             sendJson(res, 405, { ok: false, error: 'method not allowed' })
@@ -507,9 +704,10 @@ export function installRequirementsData(ctx) {
  * 解析失败时只缺工具、记录错误，绝不让整个 enkeep 插件加载失败。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {ReturnType<typeof createGlobalStore>} [store]
  * @returns {Promise<void>}
  */
-export async function installRequirementsTool(ctx) {
+export async function installRequirementsTool(ctx, store) {
   let defineTool
   try {
     ({ defineTool } = await import('@deepseek-ai/dsh-tools'))
@@ -522,9 +720,22 @@ export async function installRequirementsTool(ctx) {
     return
   }
 
-  const payload = (state, extra) => {
-    const items = itemsOf(state)
-    return { count: items.length, items, ...extra }
+  const globalStore = store ?? {
+    getItems: () => [],
+    getState: () => ({ items: [], rev: 0, updatedAt: 0 }),
+    apply: async () => ({ ok: false, status: 500, error: 'global requirements store unavailable' }),
+  }
+  const globalItems = () => globalStore.getItems().map((item) => ({ ...item, scope: 'global' }))
+  const sessionItems = (root) => itemsOf(stateOf(ctx, root)).map((item) => ({ ...item, scope: 'session' }))
+  const snapshot = (root) => {
+    const globals = globalItems()
+    const sessions = sessionItems(root)
+    return {
+      items: [...globals, ...sessions],
+      count: globals.length + sessions.length,
+      globalCount: globals.length,
+      sessionCount: sessions.length,
+    }
   }
 
   ctx.effect(() => {
@@ -547,6 +758,11 @@ export async function installRequirementsTool(ctx) {
             type: 'string',
             description: 'Required for update/remove: the id shown as [id] in the requirements block.',
           },
+          scope: {
+            type: 'string',
+            enum: ['session', 'global'],
+            description: 'session (default) = this conversation; global = every conversation (root agent only).',
+          },
         },
         output: {
           schema: {
@@ -555,9 +771,12 @@ export async function installRequirementsTool(ctx) {
             properties: {
               ok: { type: 'boolean', required: true },
               action: { type: 'string', required: true, enum: ['add', 'update', 'remove', 'list'] },
+              scope: { type: 'string', enum: ['session', 'global'] },
               duplicate: { type: 'boolean' },
               error: { type: 'string' },
               count: { type: 'integer', required: true },
+              globalCount: { type: 'integer', required: true },
+              sessionCount: { type: 'integer', required: true },
               items: {
                 type: 'array',
                 required: true,
@@ -568,6 +787,7 @@ export async function installRequirementsTool(ctx) {
                     id: { type: 'string', required: true },
                     text: { type: 'string', required: true },
                     createdAt: { type: 'integer', required: true },
+                    scope: { type: 'string', required: true, enum: ['session', 'global'] },
                   },
                 },
               },
@@ -578,14 +798,17 @@ export async function installRequirementsTool(ctx) {
               return [{ type: 'text', text: `requirement ${args.action} failed: ${value.error}` }]
             }
             if (args.action === 'list') {
-              const lines = value.items.map((item, index) => `${index + 1}. [${item.id}] ${item.text}`)
-              return [{ type: 'text', text: `Conversation requirements (${value.count}):\n${lines.join('\n') || '(none)'}` }]
+              const lines = value.items.map((item, index) => `${index + 1}. [${item.id}] (${item.scope}) ${item.text}`)
+              return [{
+                type: 'text',
+                text: `Requirements (${value.globalCount} global / ${value.sessionCount} session):\n${lines.join('\n') || '(none)'}`,
+              }]
             }
             return [{
               type: 'text',
               text: value.duplicate === true
-                ? `Already recorded; ${value.count} requirement(s) total.`
-                : `Requirements updated; ${value.count} requirement(s) total.`,
+                ? `Already recorded; ${value.globalCount} global / ${value.sessionCount} session requirement(s).`
+                : `Requirements updated; ${value.globalCount} global / ${value.sessionCount} session requirement(s).`,
             }]
           },
         },
@@ -594,27 +817,58 @@ export async function installRequirementsTool(ctx) {
           if (session === undefined || session === null) {
             throw new Error('requirement requires an owning agent session')
           }
-          // 子代理调用也写根会话，用户面板才看得到。
+          // 子代理调用也写根会话，用户面板才看得到；全局域只允许根会话修改。
           const root = rootSessionOf(ctx, session)
-          const before = stateOf(ctx, root)
-          const beforeItems = itemsOf(before)
+          const isRoot = root === session && session?.header?.origin !== 'subagent'
           const action = args.action
+          const scope = args.scope === 'global' ? 'global' : 'session'
+
           if (action === 'list') {
-            return { ok: true, action, ...payload(before), count: beforeItems.length }
+            const base = snapshot(root)
+            let items = base.items
+            if (args.scope === 'global') items = items.filter((item) => item.scope === 'global')
+            else if (args.scope === 'session') items = items.filter((item) => item.scope === 'session')
+            return {
+              ok: true,
+              action,
+              ...(args.scope === 'global' || args.scope === 'session' ? { scope: args.scope } : {}),
+              count: items.length,
+              globalCount: base.globalCount,
+              sessionCount: base.sessionCount,
+              items,
+            }
           }
+
+          if (scope === 'global') {
+            if (!isRoot) {
+              return { ok: false, action, scope, error: 'global requirements can only be edited from the root conversation', ...snapshot(root) }
+            }
+            let result
+            try {
+              result = await globalStore.apply({ action, id: args.id, text: args.text })
+            } catch (error) {
+              return { ok: false, action, scope, error: String(error?.message ?? error), ...snapshot(root) }
+            }
+            if (result.ok === false) {
+              return { ok: false, action, scope, error: result.error, ...snapshot(root) }
+            }
+            return { ok: true, action, scope, duplicate: result.duplicate === true, ...snapshot(root) }
+          }
+
+          const before = stateOf(ctx, root)
           const result = validateChange(before, { action, id: args.id, text: args.text })
           if (result.ok === false) {
-            return { ok: false, action, error: result.error, count: beforeItems.length, items: beforeItems }
+            return { ok: false, action, scope, error: result.error, ...snapshot(root) }
           }
           if (result.event === null) {
-            return { ok: true, action, duplicate: result.duplicate === true, count: beforeItems.length, items: beforeItems }
+            return { ok: true, action, scope, duplicate: result.duplicate === true, ...snapshot(root) }
           }
           try {
             root.append(result.event.type, result.event.data)
           } catch (error) {
-            return { ok: false, action, error: String(error?.message ?? error), count: beforeItems.length, items: beforeItems }
+            return { ok: false, action, scope, error: String(error?.message ?? error), ...snapshot(root) }
           }
-          return { ok: true, action, ...payload(stateOf(ctx, root)) }
+          return { ok: true, action, scope, ...snapshot(root) }
         },
       }))
     } catch (error) {
@@ -629,24 +883,32 @@ export async function installRequirementsTool(ctx) {
  * 每个安装器独立等待自己的服务，缺一个只缺一块，不拖垮 enkeep。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {{homeDir?: string}} [options]
  */
-export function installRequirements(ctx) {
+export function installRequirements(ctx, options = {}) {
+  let store
+  try {
+    store = createGlobalStore({ homeDir: options?.homeDir, logger: ctx.logger })
+  } catch (error) {
+    console.error('[enkeep] global requirements store 创建失败：', error)
+    store = undefined
+  }
   ctx.inject(['sessions', 'sessionProjections', 'webServer'], (serviceCtx) => {
     try {
-      installRequirementsData(serviceCtx)
+      installRequirementsData(serviceCtx, store)
     } catch (error) {
       console.error('[enkeep] requirements data plane 安装失败：', error)
     }
   })
   ctx.inject(['systemPrompt', 'sessionProjections', 'sessions'], (serviceCtx) => {
     try {
-      installRequirementsContext(serviceCtx)
+      installRequirementsContext(serviceCtx, store)
     } catch (error) {
       console.error('[enkeep] requirements context 安装失败：', error)
     }
   })
   ctx.inject(['tools', 'sessions', 'sessionProjections'], (serviceCtx) => {
-    installRequirementsTool(serviceCtx).catch((error) => {
+    installRequirementsTool(serviceCtx, store).catch((error) => {
       console.error('[enkeep] requirements tool 安装失败：', error)
     })
   })
