@@ -39,7 +39,8 @@ const SESSION_ID = /^session-[A-Za-z0-9-]{1,120}$/
  * dsh-assistant 的 main 预设会在 agent 作用域里注册一个 `complete: true` 的
  * 系统提示词段（见 dsh-assistant/src/sessions.js），装配时它会被“恢复为唯一
  * 段”，全局 section 直接被丢弃——实测 a46b（助手预设会话）里 section 的
- * text provider 根本不会被调用。而动态上下文在装配 waterfall 里照常解析，
+ * text provider 即使求值，其文本也不会进入该会话的模型请求。而动态上下文在
+ * 装配 waterfall 里照常解析，
  * 会作为 loop 拥有的 runtime-context 快照消息随请求下发，且快照变化时才
  * 重写；compaction 把它从 surface 移走后，下一次装配会重新生成。
  * 对标准预设同样生效，因此统一走上下文，避免两套注入互相重复。

@@ -495,20 +495,21 @@
 ## 修订三十五：会话级「要求」清单（并入本插件）
 
 - 触发：用户要求「为每个会话维护一份持久的要求清单，显示在输入框上方，默认折叠、可展开/编辑/删除，主要靠 AI 助手解析用户请求维护；**每次发送给大模型前把清单插入上下文**」，并选择并入 dsh-enkeep。方案与审核记录见 `docs/REQUIREMENTS-PLAN.md`（包含实施期修订 1）。
-- Host（新文件 `requirements.js`，约 640 行）：
+- Host（新文件 `requirements.js`，约 650 行）：
   - 事件 `enkeep/requirements-add|update|remove`（append-only）+ 投影 `enkeep-requirements`（`stateVersion:1`，`init {items:[]}`，`view` 返回同一引用）；上限 20/200/2000、body 32KB，`validateChange` 一处实现，路由与工具共用。
   - 路由（`x-dsh-enkeep-requirements: 1` 守卫）：`GET /dsh-enkeep-requirements/state?sessionId=`、`POST /dsh-enkeep-requirements/apply`（`{sessionId, action, text?, id?}`）；错误 400/403/404/405/409/413 与 `duplicate` 标志按方案。
-  - 注入：`ctx.systemPrompt.context({name:'enkeep:requirements', order:900, interpolate:false, required:true})`，按会话血缘取根会话投影；**实施期由 section 改为 context**：dsh-assistant main 预设注册了 `complete:true` 系统段，会丢弃所有全局 section（实测 a46b 的 text provider 不被调用），而动态上下文会合成 loop 拥有的 `runtime-context` 快照，标准/助手预设都生效，压缩移出 surface 后由下一次装配重建。
-  - 工具 `requirement`：`action` 枚举 add/update/remove/list，动态 `import('@deepseek-ai/dsh-tools')`，execute 写**根会话**，输出 `{ok, action, duplicate?, error?, count, items}` + `render` 文本；工具可见性受预设工具表限制——标准预设可见（7a4a / dbc586ed 的 `request/header.tools` 均含 `requirement`），助手 main 预设的 `mainTools` 白名单不含它（该会话仍有面板与注入）。
+  - 注入：`ctx.systemPrompt.context({name:'enkeep:requirements', order:900, interpolate:false, required:true})`，按会话血缘取根会话投影；**实施期由 section 改为 context**：dsh-assistant main 预设注册了 `complete:true` 系统段，会丢弃所有全局 section（实测 a46b 的模型请求里没有该段，text provider 即使求值也不进入最终提示词），而动态上下文会合成 loop 拥有的 `runtime-context` 快照，标准/助手预设都生效，压缩移出 surface 后由下一次装配重建。
+  - 工具 `requirement`：`action` 枚举 add/update/remove/list，动态 `import('@deepseek-ai/dsh-tools')`，execute 写**根会话**，输出 `{ok, action, duplicate?, error?, count, items}` + `render` 文本；工具可见性受预设工具策略限制——标准预设可见（7a4a / dbc586ed 的 `request/header.tools` 均含 `requirement`），助手 main 预设对继承的全局工具做 `restrict()` 白名单（`skill`/`read`/`read_image`/`job_*`/`todo_write`/`ask_user_question`/`present` + shell），`requirement` 被过滤（该会话仍有面板与注入）。
   - 三个独立 `ctx.inject` 安装器（数据面/注入/工具），任一服务缺失只跳过该块。
 - Client（`client.js`）：`REQUIREMENTS_CSS` + `installRequirementsStyle()`；`RequirementsDock` 注册到 `conversation.input.dock`（order 210，压在上一条指令条 200 之上）：折叠条 24px、`要求` + 纯数字计数、展开后 26px 行（编辑/删除 hover 出现）、新增输入（Enter 保存、Esc 取消）、`暂无要求` 空态、`max-height:40vh` 滚动、重复/失败 3s 错误提示；折叠状态存 `localStorage('enkeep.requirements.expanded')`；写操作 `POST apply`，不乐观更新，等投影回推。
 - 验收（全部实测，无头 Edge 1440×900；详细数字见方案 §S1–S6 与修订 1）：
-  - S1 单元 + HTTP 矩阵全过：403/400/404/405/409（20 条/200 字/2000 字）/413、duplicate 不写事件；日志重放 18 条事件回到同一 `items`（REPLAY MATCH）。
-  - S2 注入：标准会话 dbc586ed 第 1 轮 `runtime-context` 快照含标题与两条原文；助手预设 a46b 新一轮快照（seq 141）同样含标题与两条（`items=2 len=459`）；空会话/新 +A 会话快照无标题。
+  - S1 单元 + HTTP 矩阵全过：403/400/404/405/409（20 条/200 字/2000 字）/413、duplicate 不写事件；日志重放 18 条事件回到同一 `items`（REPLAY MATCH）。复审补测：归档会话仍在 live 注册表时 `GET state` 返回 200 空状态（不存在 id 才是 404），已回写方案 S1-8。
+  - S2 注入：标准会话 dbc586ed 第 1 轮 `runtime-context` 快照含标题与两条原文；助手预设 a46b 新一轮快照（seq 141）同样含标题与两条（`items=2 len=459`）；空会话/新 +A 会话快照无标题。补充：条目含 `{{x}}`、反引号、`#`、emoji 时快照按原文逐字保留（`interpolate:false` 生效）；删空后下一轮快照重写为无要求段的 704 字符快照（旧快照仍在历史中，但文本声明 supersedes）。
   - S3 工具：标准测试会话模型连续调用 `list / add / update / remove` 各一次，`GET state` 与预期一致（2 条、文本与 id 正确）；满 20 条后 add 返回可读错误 `too many requirements (max 20)`，重复 add 返回 `Already recorded; 20 requirement(s) total.`，均未写事件。
-  - S4 DOM 31 项断言全过：折叠 24px / 与 composer 卡片同宽 1096、计数、键盘 Enter 展开/收起、行高 26、无横向溢出、编辑预填与提交、Esc 取消、新增、重复报错、删除、刷新保持展开/折叠、两标签页 ≤2s 同步、深浅色两套背景、与上一条指令条不重叠、`pageerror`/console error 0。
+  - S4 DOM 28 项断言全过：折叠 24px / 与 composer 卡片同宽 1096、计数、键盘 Enter 展开/收起、行高 26、无横向溢出、编辑预填与提交、Esc 取消、新增、重复报错（且保留输入）、删除、刷新保持展开/折叠、两标签页 ≤2s 同步、深浅色两套背景、与上一条指令条不重叠、满 20 条展开后在 40vh（360px）内纵向滚动（scrollHeight 640 / clientHeight 359）、`pageerror`/console error 0。复审补测：满 20 条后 UI 内再新增 → 面板显示 `too many requirements (max 20)`、计数不变、输入保留、按钮恢复可用；浅色主题文字 `rgb(15,17,21)` 对背景 `rgb(255,255,255)` 可读。
   - S5 生命周期：`/compact`（真实 `compaction/start|summary|end`）后再发一轮，最新快照（seq 87）仍含两条、`GET state` 不变；日志重放一致；新建 +A 会话计数 0 且注入无要求段；两种侧栏模式切换后条仍在、切回 `sidebarMode: enkeep`（配置文件最终值已核）。
-- 部署：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz` → `dsh plugin --profile web add file:…`；安装副本 `requirements.js` SHA256 `8DBE9E25…`、`client.js` `263FBE05…` 与源码一致；诊断代码已删除，`.tmp-section.log` 在重载后不再增长。
+- 复审（独立复读 diff + 安装态补测）修正：文档数字与实现对齐（断言 28、行数约 650、sessionId ≤128、面板文本 `要求 N`）；a46b 表述改为“模型请求不含该段”而非“provider 从未被调用”；助手预设的限制由 `mainTools` 更正为 `restrict()` 全局工具白名单；重复 add 不再清空输入框；S1-8 归档行为按实测回写。均不影响已验收的数据面/注入/工具路径。
+- 部署：`npm pack` → `vendor\dsh-enkeep-0.1.0.tgz` → `dsh plugin --profile web add file:…`；安装副本 `requirements.js` SHA256 `5FD245F4…`、`client.js` `A127A638…` 与源码一致；诊断代码已删除，`.tmp-section.log` 在重载后不再增长。复审后重打并复验安装态（折叠/同宽/行高/重复保留输入/编辑/删除/console 0）。
 - 已知限制/取舍：
   - 要求以 `runtime-context` 用户角色快照下发（DSH 官方机制），每轮请求都在；快照变化才重写（旧快照保留在历史里，但文本声明 "supersedes earlier"）。
   - 助手 main 预设看不到 `requirement` 工具（预设白名单），只能靠面板维护与注入生效；这是预设自身的工具策略，不是插件缺口。

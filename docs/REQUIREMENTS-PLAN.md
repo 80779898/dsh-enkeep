@@ -23,7 +23,7 @@
 | D1 | **并入 `dsh-enkeep`** | 不新建插件；Host 逻辑放新文件 `requirements.js`，Client 逻辑进 `client.js`；沿用同一 bundle、同一安装/版本/回退路径 |
 | D2 | 作用域 = **单个会话** | 会话间隔离；新会话从空清单开始；fork 预期继承（事件随 fork 复制，S5 可选验证，不作为阻塞项） |
 | D3 | 存储 = **会话事件 + 会话投影** | 不写文件、不引 `storageDomain`；投影带 `wire` 推给客户端；事件在日志里可回放 |
-| D4 | 注入 = **动态运行时上下文** | `ctx.systemPrompt.context`，每次装配求值，合成 loop 拥有的 runtime-context 快照；**不用 section**：dsh-assistant main 预设注册了 `complete: true` 的系统段，会丢弃所有全局 section（实测 a46b 不触发 text）。详见 §4.3 与「修订记录」 |
+| D4 | 注入 = **动态运行时上下文** | `ctx.systemPrompt.context`，每次装配求值，合成 loop 拥有的 runtime-context 快照；**不用 section**：dsh-assistant main 预设注册了 `complete: true` 的系统段，会丢弃所有全局 section（实测 a46b 的模型请求里没有该段）。详见 §4.3 与「修订记录」 |
 | D5 | 助手入口 = **工具 `requirement`** | 单工具 + `action` 枚举（add/update/remove/list），逐条事件，不做整表替换 |
 | D6 | 用户入口 = **输入框上方面板** | `conversation.input.dock` 条目，默认折叠，可展开、编辑、删除、新增；写入走 Host 路由 |
 | D7 | 上限 | 20 条；单条 ≤200 字；全部文本合计 ≤2000 字；超限拒绝并给出可读错误 |
@@ -120,11 +120,12 @@ sessionProjections 'enkeep-requirements'（由事件折叠）
   离用户最新消息最近）；`interpolate: false`；`required: true`。
 - `text(context)`：无 `agent` 返回 `''`；取 `context.agent.session`，按 D8 的血缘规则上溯到
   根会话，再 `ctx.sessionProjections.stateOf(rootSession, 'enkeep-requirements')`
-  （只读）；无条目返回 `''`（不产生空段，快照会被清成 CLEARED）。
+  （只读）；无条目返回 `''`（不产生空段，快照内容随之重写为不含该段）。
 - 为什么不用 section：dsh-assistant 的 main 预设（`dsh-assistant-main`）在 agent 作用域
   注册了 `complete: true` 的系统提示词段（`dsh-assistant/src/sessions.js:264-270`），
   装配时它被"恢复为唯一段"，**全局 section 直接被丢弃**——实测助手预设会话（a46b）
-  的 section text provider 根本不会被调用。动态上下文在装配 waterfall 里照常解析，
+  的 text provider 即使被求值，其文本也不会进入该会话的模型请求（`system/message`
+  里没有要求段）。动态上下文在装配 waterfall 里照常解析，
   不受 complete section 影响，对标准预设与助手预设都生效。
 - 上下文由 agent-loop 合成 **runtime-context 快照**（`source.kind: 'runtime-context'`
   的用户消息）：文本变化时才重写；被 compaction 从 surface 移走后，下一次装配会重新
@@ -176,7 +177,7 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 - 数据：`useProjection('enkeep-requirements')`；`undefined`/`null` = 宿主未注册或快照
   未到，渲染 `null`（不出现死条）；`{items: []}` 起正常渲染。
 - 折叠：默认折叠；`localStorage['enkeep.requirements.expanded']` 记忆（`'1'` 展开）。
-- 折叠条：`要求 · N` + 箭头；`aria-expanded`；高度约 24px，宽度与 composer 对齐。
+- 折叠条：`要求` + 纯数字计数 + 箭头；`aria-expanded`；高度约 24px，宽度与 composer 对齐。
 - 展开：条目行（文本 + 编辑 + 删除）；编辑为行内输入（Enter 保存 / Esc 取消）；
   底部新增输入（Enter 或「添加」）；空态显示「暂无要求」；`max-height: 40vh` 内滚动。
 - 写入：`POST /dsh-enkeep-requirements/apply`，自定义头 `x-dsh-enkeep-requirements: 1`，
@@ -193,7 +194,7 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 - `POST /dsh-enkeep-requirements/apply`，body `{ sessionId, action, id?, text? }` →
   `{ ok, items, count }`；action 只接受 `add`/`update`/`remove`。
 - 校验：自定义头（403）；body ≤32KB（413）；JSON（400）；`sessionId` 形如
-  `session-[A-Za-z0-9-]+` 且 ≤80 字（400）；action 枚举（400）；文本/上限（409）；
+  `session-[A-Za-z0-9-]+` 且 ≤128 字（400）；action 枚举（400）；文本/上限（409）；
   `ctx.sessions.get(sessionId)` 不存在（404）；重复 add 返回 200 + `duplicate: true`；
   其余（500，带 message）。
 - 安全：自定义头 + JSON content-type 使跨站请求必须预检；只允许本机同源页面调用。
@@ -252,7 +253,9 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
    超过 20 条 → 409；单条 >200 字 → 409；总长 >2000 字 → 409；body >32KB → 413。
 6. 重复 add 相同文本 → 200 且 `duplicate: true`，不新增事件。
 7. 投影 `init` 在**新会话**为 `{items: []}`；无关事件不改变状态（同一引用）。
-8. 测试会话删除/归档后，`GET state` 对旧 id 返回 404，不影响其他会话。
+8. 不存在的 sessionId → 404，不影响其他会话；归档会话是否 404 取决于其是否仍在
+   live 注册表——实测本版本归档后 `ctx.sessions.get` 仍可拿到该会话（`GET state`
+   返回 200 与空状态），重启/清理后才变 404。数据只属于该会话，无越权读取。
 
 **成功标准**：事件、投影、读/写路由三者的数据一致，错误路径齐全，enkeep 主体无回归。
 
@@ -306,9 +309,10 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 
 > 工具可见性：标准预设会话（`standard`，用户当前 7a4a 会话即此类）的
 > `request/header.tools` 里能看到 `requirement`；dsh-assistant 的 main 预设
-> （a46b）只暴露 `mainTools` 允许列表，**看不到** `requirement`——这是该预设自身
-> 的工具白名单，不是本插件缺陷。S3 的模型调用验收在**标准预设测试会话**里做；
-> 助手预设会话只验注入（S2-8）。
+> （a46b）对继承的全局工具做 `restrict()` 白名单（`skill` / `read` / `read_image` /
+> `job_*` / `todo_write` / `ask_user_question` / `present` + shell），**看不到**
+> `requirement`——这是该预设自身的工具策略，不是本插件缺陷。S3 的模型调用验收在
+> **标准预设测试会话**里做；助手预设会话只验注入（S2-8）。
 
 1. 标准预设测试会话最新 `request/header` 的 `tools` 数组包含 `requirement`
    （日志级证据，不依赖模型）。
@@ -338,14 +342,14 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 
 **验收**（Playwright，1440×900，测试会话）
 
-1. 折叠态：条高 24±2px，宽度与 composer 差 ≤2px；文本「要求 · N」；`aria-expanded=false`；
+1. 折叠态：条高 24±2px，宽度与 composer 差 ≤2px；文本「要求 N」；`aria-expanded=false`；
    条目行未渲染。
 2. 展开：`aria-expanded=true`；行数 = N；行高 26±3px；文本与投影一致；无横向溢出
    （`scrollWidth ≤ clientWidth+1`）；`max-height: 40vh` 生效（20 条时出现纵向滚动）。
 3. 折叠状态跨刷新：展开后 reload，仍展开；再点折叠后 reload，仍折叠。
 4. 编辑：点编辑 → 输入框值 = 原文；改成新文本 + Enter → 网络请求 body 为
    `{sessionId, action:'update', id, text}`；投影更新后行内文本变化；Esc 取消不写。
-5. 删除：点删除 → `action:'remove'`；行消失、计数 -1；删到 0 → 显示「要求 · 0」，
+5. 删除：点删除 → `action:'remove'`；行消失、计数 -1；删到 0 → 显示「要求 0」，
    展开显示「暂无要求」+ 输入框（面板不消失）。
 6. 新增：展开后输入并 Enter → `action:'add'`；行出现；重复文本不新增且提示。
 7. 实时性：另一处（S3 的工具或第二个标签页）添加后，面板 ≤2s 自动出现新行（无刷新）。
@@ -372,7 +376,7 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
    （快照被压缩后应由本轮重新生成）；`GET state` 不变；面板不变。
 2. **刷新**：reload 页面后面板与计数恢复（投影快照）；折叠状态保持。
 3. **切换会话**：切到另一会话，面板显示该会话的清单（空/各自独立），无串会话。
-4. **新建**：点 `+A` 新建空白会话 → 面板「要求 · 0」，注入无要求段。
+4. **新建**：点 `+A` 新建空白会话 → 面板「要求 0」，注入无要求段。
 5. **fork**：若界面提供 fork/分支，fork 后新会话继承清单（读投影/最新 runtime-context 快照）。
    若本版本无入口，记录「未实测」，不据此判失败。
 6. **多标签**：同一会话两个页面，A 页 add → B 页 ≤2s 出现；反之亦然。
@@ -457,8 +461,8 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 
 | 文件 | 变更 |
 |---|---|
-| `requirements.js` | 新增：常量、校验、id、fold/view、schema 适配器、投影/工具/段/路由安装 |
-| `index.js` | 增加三个独立 `ctx.inject` 安装调用（数据面/注入/工具）；不改既有安装顺序 |
+| `requirements.js` | 新增：常量、校验、id、fold/view、schema 适配器、投影/注入/工具/路由安装 |
+| `index.js` | 增加一次 `installRequirements(ctx)` 调用（内部三块独立 `ctx.inject`：数据面/注入/工具）；不改既有安装顺序 |
 | `client.js` | 新增样式安装器、`RequirementsDock`、dock 注册（order 210）；不改既有条目 |
 | `package.json` | `files` 增加 `requirements.js` |
 | `docs/REQUIREMENTS-PLAN.md` | 本方案 |
@@ -501,9 +505,9 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
 
 ### 修订 1（S2 实施期）：注入机制从 section 改为动态运行时上下文
 
-- **触发**：S2 在标准预设会话（7a4a）里能看到 section text 求值，但在 dsh-assistant
-  助手预设会话（a46b）里 text provider 从未被调用；该会话最新 `system/message`
-  也不含要求段。
+- **触发**：S2 在标准预设会话（7a4a）里能看到 section text 求值并进入模型请求；但在
+  dsh-assistant 助手预设会话（a46b）里，该会话最新 `system/message` 不含要求段
+  （text provider 即使求值也不会进入最终提示词）。
 - **根因**：dsh-assistant 的 main 预设 per-agent 注册了 `complete: true` 的系统
   提示词段（`dsh-assistant/src/sessions.js:264-270`）。DSH 装配语义是"有 complete
   section 时把它恢复为唯一段"，所有全局 section 被丢弃——这是预设自身的设计，
@@ -515,7 +519,8 @@ safety rules. Use the `requirement` tool (update/remove) when the user changes t
   不重复注入。
 - **影响**：S2 验收证据从"最新 `system/message`"改为"最新 runtime-context 快照"；
   §4.3、D4、§4.1 表、S2、S3-2、S5-1/5、矩阵、风险 2/4 同步更新。
-- **附加发现（S3 验收边界）**：助手预设会话的工具是 `mainTools` 白名单（22 个），
-  不含全局 `requirement`；标准预设会话（用户当前 7a4a）的 `request/header.tools`
-  含 `requirement`。因此 S3 的"模型调用"验收只在标准预设测试会话执行；助手预设
-  只验注入（S2-8）。用户面板入口在两个预设下都可用。
+- **附加发现（S3 验收边界）**：助手 main 会话对继承的全局工具做 `restrict()` 白名单
+  （`skill` / `read` / `read_image` / `job_*` / `todo_write` / `ask_user_question` /
+  `present` + shell），`requirement` 被过滤；标准预设会话（用户当前 7a4a）的
+  `request/header.tools` 含 `requirement`。因此 S3 的"模型调用"验收只在标准预设测试
+  会话执行；助手预设只验注入（S2-8）。用户面板入口在两个预设下都可用。

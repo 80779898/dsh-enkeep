@@ -2415,7 +2415,11 @@ window.__ModuleLoader__.load({
           if (!response.ok || data === null || data.ok !== true) {
             throw new Error(data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
           }
-          if (data.duplicate === true) showError('该要求已存在')
+          if (data.duplicate === true) {
+            // 重复不算成功：保留输入/编辑态，方便用户改一条再存。
+            showError('该要求已存在')
+            return
+          }
           if (typeof done === 'function') done()
         } catch (err) {
           showError(String(err && err.message ? err.message : err))
