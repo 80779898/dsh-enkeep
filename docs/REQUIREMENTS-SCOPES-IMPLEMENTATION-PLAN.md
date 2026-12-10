@@ -147,7 +147,7 @@ This conversation:
   - `要求` + 总数徽标；tooltip `全局 G / 当前 S`；`aria-haspopup="dialog"`、`aria-expanded`；`onMouseDown preventDefault`。
 - 浮层 `RequirementsPanel`（沿用常用词几何）：
   - `position:fixed`，`left/width` = composer 卡片，`bottom = innerHeight - card.top + 8`，`max-height: min(500px, 100vh - 120px)`，`z-index:40`；`role="dialog"`，打开时焦点进入面板；关闭不强制回焦（避免抢走用户点外部按钮的焦点）。
-  - 页签：`全局 G` / `当前对话 S`（`aria-pressed`）；列表行（编辑/删除 hover）、添加行、空态、3s 错误提示；Esc/外点关闭；写操作不做乐观更新。
+  - 页签：`全局 G` / `当前对话 S`（`role="tab"` + `aria-selected`）；列表行（编辑/删除 hover）、添加行、空态、3s 错误提示；Esc/外点关闭；写操作不做乐观更新。
   - 全局数据：打开时 `GET /global`；写后回读；`BroadcastChannel('enkeep-requirements')` 通知其它标签重拉；加载/失败态（旧宿主 404 → 全局页签禁用并提示）。
   - 会话数据：`useProjection('enkeep-requirements')`。
 - 配置开关：`showRequirements`（默认 true），客户端按 `form` 快照条件注册（与 `showCommonWords` 同模式）。
@@ -262,7 +262,7 @@ This conversation:
 ## 6. 执行清单（勾选用）
 
 - [x] Step 1 全局存储核心 + 单测（14 项离线检查通过）
-- [x] Step 2 全局路由 + 矩阵（代码完成；HTTP 矩阵待 Step 9 安装后实测）
+- [x] Step 2 全局路由 + 矩阵（代码完成；离线矩阵已过，安装态 HTTP 待 Step 9）
 - [x] Step 3 注入合并 + 单测（global-only / session-only / both / 去重 / 特殊字符通过）
 - [x] Step 4 工具 scope + 单测（代码与 schema 完成；模型调用待 Step 9）
 - [x] Step 5 按钮 + 浮层 + 配置开关（代码完成；DOM 断言待 Step 9）
@@ -282,3 +282,4 @@ This conversation:
 7. 离线验证：`.tmp-req-host-test.mjs` 14 项 + `.tmp-req-route-test.mjs` 13 项（403/400/405/409/413、add/duplicate、双域隔离、session 事件）全过；两脚本验证后删除。
 8. 安装态 HTTP/DOM/模型验收留到 Step 9。
 9. 会话数据优先用 `useProjection`；若某个 surface 未把投影钩子传给子 slot，则回退到 `GET /state?sessionId=`（仅在钩子缺失时请求，避免双轮询）。
+10. 全局文件解析失败后的首次写入会先把不可读文件改名为 `.corrupt-<时间戳>`（rename 失败则中止写入），避免静默覆盖证据。

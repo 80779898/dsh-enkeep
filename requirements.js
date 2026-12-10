@@ -314,6 +314,7 @@ export function normalizeGlobalFile(raw) {
       if (typeof item.text !== 'string') continue
       const text = normalizeText(item.text)
       if (text === '' || text.length > MAX_ITEM_CHARS) continue
+      if (items.some((known) => known.id === item.id)) continue
       if (items.some((known) => known.text === text)) continue
       if (totalChars(items) + text.length > MAX_TOTAL_CHARS) break
       items.push({
@@ -340,17 +341,28 @@ export function createGlobalStore(options = {}) {
   const file = path.join(dir, GLOBAL_FILE_NAME)
   let state = { version: GLOBAL_FILE_VERSION, rev: 0, updatedAt: 0, items: [] }
   let queue = Promise.resolve()
+  // Set when the existing file could not be parsed/read. The first successful
+  // write then moves the unreadable bytes aside instead of silently replacing
+  // them (evidence preservation; a failed rename aborts the write).
+  let loadFailed = false
 
   try {
     if (existsSync(file)) {
       state = normalizeGlobalFile(JSON.parse(readFileSync(file, 'utf8')))
     }
   } catch (error) {
+    loadFailed = true
     options.logger?.warn?.('[enkeep] global requirements unreadable, starting empty:', error?.message ?? error)
   }
 
   const writeNow = async (next) => {
     await mkdir(dir, { recursive: true })
+    if (loadFailed) {
+      if (existsSync(file)) {
+        await rename(file, `${file}.corrupt-${Date.now()}`)
+      }
+      loadFailed = false
+    }
     const tmp = `${file}.tmp`
     await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
     await rename(tmp, file)

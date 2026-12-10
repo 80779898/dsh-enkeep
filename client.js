@@ -727,7 +727,13 @@ window.__ModuleLoader__.load({
     function installRequirementsStyle() {
       if (typeof document === 'undefined') return () => {}
       const existing = document.querySelector(`style[data-plugin-css="${REQUIREMENTS_STYLE_ID}"]`)
-      if (existing) return () => {}
+      if (existing) {
+        // HMR/plugin reload can leave the previous build's stylesheet in place.
+        // Same style id but different selector set would leave the new panel
+        // unstyled, so refresh its text instead of skipping.
+        existing.textContent = REQUIREMENTS_CSS
+        return () => existing.remove()
+      }
       const style = document.createElement('style')
       style.dataset.plugin = 'dsh-enkeep'
       style.dataset.pluginCss = REQUIREMENTS_STYLE_ID
@@ -2382,7 +2388,6 @@ window.__ModuleLoader__.load({
       const errorTimer = React.useRef(null)
       const rootRef = React.useRef(null)
       const panelRef = React.useRef(null)
-      const triggerRef = React.useRef(null)
       const requestSeq = React.useRef(0)
 
       React.useEffect(() => () => {
@@ -2674,13 +2679,21 @@ window.__ModuleLoader__.load({
             ? '读取中…'
             : '全局要求对所有对话生效；工具中仅根会话可改。'
       const note = tab === 'global' ? globalNote : '当前对话的要求只在本次对话生效。'
+      const listBody = tab === 'global' && (globalItems === null || globalLoading)
+        ? h('div', { className: 'ekeep-req-empty' }, '读取中…')
+        : tab === 'global' && globalUnavailable
+          ? h('div', { className: 'ekeep-req-empty' }, '全局要求不可用')
+          : tab === 'global' && globalError !== ''
+            ? h('div', { className: 'ekeep-req-empty' }, '全局读取失败')
+            : activeItems.length === 0
+              ? h('div', { className: 'ekeep-req-empty' }, emptyText)
+              : h('ul', { className: 'ekeep-req-list' }, rows)
 
       return h('div', { className: 'ekeep-req-root', ref: rootRef },
         h('button', {
           className: 'ekeep-req-trigger',
           'data-enkeep-requirements-trigger': '',
           type: 'button',
-          ref: triggerRef,
           title: `要求（全局 ${globalItems === null ? '…' : globalItems.length} / 当前 ${sessionItems.length}）`,
           'aria-label': `要求清单，全局 ${globalItems === null ? 0 : globalItems.length} 条，当前 ${sessionItems.length} 条`,
           'aria-haspopup': 'dialog',
@@ -2721,9 +2734,7 @@ window.__ModuleLoader__.load({
               tab === 'global' && globalError !== ''
                 ? h('button', { className: 'ekeep-req-action', type: 'button', onClick: loadGlobal }, '重试')
                 : null),
-            activeItems.length === 0
-              ? h('div', { className: 'ekeep-req-empty' }, emptyText)
-              : h('ul', { className: 'ekeep-req-list' }, rows),
+            listBody,
             h('div', { className: 'ekeep-req-addRow' },
               h('input', {
                 className: 'ekeep-req-input',

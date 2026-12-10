@@ -522,7 +522,7 @@
 
 - 触发：用户确认方案 A（输入框右侧按钮 + 全宽浮层 + 全局/当前两页签），并定下：全局仅根会话可改、现有 4 条迁移为全局、按钮显示总数。设计见 docs/REQUIREMENTS-SCOPES-PLAN.md，步骤/验收见 docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md。
 - Host（requirements.js，约 890 行）：
-  - 全局域 createGlobalStore({homeDir, logger})：\/dsh-enkeep-requirements.json；安装时 readFileSync 同步读入内存（注入是同步函数），损坏/缺失降级空清单并 warn；apply() 复用 validateChange（前缀 g-）→ tmp+rename 原子写 → 串行队列 → 更新快照与 rev；文件权限/写失败抛给路由，旧文件不被破坏。
+  - 全局域 createGlobalStore({homeDir, logger})：$DSH_HOME/dsh-enkeep-requirements.json；安装时 readFileSync 同步读入内存（注入是同步函数），损坏/缺失降级空清单并 warn；apply() 复用 validateChange（前缀 g-）→ tmp+rename 原子写 → 串行队列 → 更新快照与 rev；文件权限/写失败抛给路由，旧文件不被破坏。
   - 路由新增 GET /dsh-enkeep-requirements/global（{items,count,rev,updatedAt}）与 POST /global/apply（{action,id?,text?}；403/400/405/409/413/500 与 duplicate 同会话域）；会话路由 /state、/apply 未改。
   - 注入 renderRequirements(global, session)：标题改 ## Requirements (persistent)，两段 Global (all conversations): / This conversation:；同文本去重（会话优先）；两域都空返回空串；优先级「最新用户消息 > 当前 > 全局」写进包裹语。
   - 工具 requirement 增 scope(session|global，默认 session)；list 返回两域（每条带 scope），输出增 globalCount/sessionCount；全局写仅根会话（rootSessionOf===session 且 origin!=='subagent'），子代理返回可读错误；会话写仍落根会话。
@@ -541,3 +541,17 @@
 - 补充离线验证：.tmp-req-route-test.mjs 13 项全过（403 缺头、GET 空、global add/duplicate、GET 回读、400/409/413/405、session 400/404/200、session add 事件、双域隔离、未知路径 404）；与 host 14 项一起在验证后删除。
 - 复审修正：移除“关闭时强制回焦按钮”（会抢走用户点外部按钮的焦点）；写操作加 pendingRef，防双击在重渲染前重复提交。
 - 健壮性补充：会话数据优先 useProjection；若某个 surface 未向子 slot 提供投影钩子，回退 GET /state?sessionId=（仅钩子缺失时请求）。浮层提示按页签区分（当前对话只在本对话生效 / 全局对所有对话生效 + 仅根会话可改）。
+
+## 修订三十七：要求双域实现复审（D1–D7）
+
+- 触发：用户要求对已提交实现逐项复审「是否有遗漏、错误、重复、多余、逻辑问题，修改是否合理，是否改了/删了不该动的内容」。
+- 复审范围：git 2cdac66 / 478a9a5 及工作区复审修订，requirements.js、client.js、index.js、docs/DETAIL.md、docs/IMPLEMENTATION-PROGRESS.md、两份方案文档。
+- 发现与修正（均已复测）：
+  1. 文档错误：DETAIL 与 PROGRESS 中 $DSH_HOME 被 shell 转义吃成 \/，已改回 $DSH_HOME/dsh-enkeep-requirements.json。
+  2. 样式热更新：installRequirementsStyle 遇到同 id 旧 style 时直接 return，HMR/插件重载会保留旧选择器、新面板无样式；改为更新 textContent 并返回移除器。
+  3. 全局页签空态：读取中/失败/旧宿主 404 时仍显示「全局还没有要求」；改为「读取中… / 全局读取失败 / 全局要求不可用」。
+  4. 未使用代码：移除 triggerRef（关闭回焦已删后无引用）。
+  5. 数据健壮性：normalizeGlobalFile 增加 id 去重；全局文件解析失败后首次写入先把不可读字节改名为 .corrupt-<时间戳>（rename 失败则中止写入），避免静默覆盖证据。
+  6. 文档一致性：DETAIL settings 条目改英文；实施计划 Step 2 证据改为「离线矩阵已过」。
+- 明确未改：会话事件名/投影 key/字段、现有 4 条数据、index.js 既有配置、运行 profile、任何配置层；旧 dock 组件/旧 CSS/旧 localStorage 展开态属按方案删除，已在 DETAIL 记录。
+- 复审结论：D1–D7 均逐项核对；无 Critical / Important 代码缺陷；其余为 Minor（全局与会话路由的 JSON+action 解析有小段重复；首开面板会并发两次 GET；跨标签并发全局写为最后写入者胜，已在方案风险中注明）。代码/离线范围**通过**；安装态 DOM/HTTP 矩阵/模型 scope 调用/迁移仍属 Step 9，需明确批准。
