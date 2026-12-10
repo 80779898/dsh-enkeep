@@ -2,9 +2,9 @@
 
 > 设计依据：`docs/REQUIREMENTS-SCOPES-PLAN.md`（入口 A：输入框右侧按钮 + 全宽浮层 + 全局/当前对话两页签）。
 > 本文件只规划**步骤、内容、技术与验收标准**，不含时间估算。
-> 实施门禁：**只改仓库代码与文档**；不安装、不重载、不重启、不修改任何运行配置。
-> 安装/端到端验证必须等用户明确说「安装」后另行执行（见 Step 9）。
-> 实施状态：Step 1–8 已完成（代码/文档在仓库，离线验收通过）；Step 9 待批准。
+> 实施门禁：**2026-12-10 20:29 已按用户明确指令安装到 web profile**；安装前已做备份；未自行重载/重启，未修改任何运行配置（安装后配置哈希不变）。用户手动重启后再执行 Step 9 的安装态验收与数据迁移。
+> 安装与端到端验证只在用户明确说「安装」后执行；本次安装已获授权，但**重启由用户手动完成**，不自行重载。
+> 实施状态：Step 1–8 已完成（代码/文档在仓库，离线验收通过）；Step 9 已完成安装，待手动重启后做安装态验收与迁移。
 
 ## 0. 基线与约束
 
@@ -212,9 +212,9 @@ This conversation:
 **前提**：用户明确说「安装」；先给出备份与回滚方案。
 
 **内容**
-1. 备份：`vendor/dsh-enkeep-0.1.0.tgz` 复制为 `.bak-<时间戳>`；记录 `node_modules/dsh-enkeep` 哈希；**不触碰** profile 配置。
-2. `npm pack` → 复制 vendor → `dsh plugin --profile web add file:...` → 按约定触发重载（只动插件产物，不写配置层）。
-3. 校验安装副本哈希；`GET` 路由 200。
+1. 备份：profile 配置、`package.json`、`pnpm-lock.yaml`、旧 `node_modules/dsh-enkeep` 复制到 `~/.dsh/profiles/web/.backups/<时间戳>/`；记录配置与安装副本哈希；旧 tarball 保留（`profiles/web/vendor/dsh-enkeep-0.1.0.tgz`）。
+2. `npm pack` → `vendor/` → `dsh plugin --profile web add file:...`；**安装后不自行重载/重启**，只告知用户手动重启。
+3. 校验安装副本哈希；重启后 `GET` 路由 200（重启前旧构建为 404，属预期）。
 4. 用测试会话（非用户当前会话）跑 S1–S5 安装态验收；DOM 断言列表；注入快照检查。
 5. 迁移现有 4 条（按设计 §4.7）：写全局 → 读回 → 删会话副本 → 双方复核。
 6. 确认用户当前会话数据未被写入测试要求；运行配置未改。
@@ -227,6 +227,15 @@ This conversation:
 5. 回滚演练：用 `.bak` tgz 可恢复旧版本（仅演练步骤，不实际执行除非用户要求）。
 
 **成功标准**：全部通过；用户确认界面符合预期；失败可一键回滚。
+
+**安装记录（2026-12-10 20:29）**
+- 备份：`~/.dsh/profiles/web/.backups/20261210-202859/`（`cordis.patch.yml`、`package.json`、`pnpm-lock.yaml`、旧 `dsh-enkeep/`）；配置备份哈希与安装前一致 `33ABD327…4238C`。
+- tarball：`vendor/dsh-enkeep-0.1.0.tgz`（455,568 B，SHA256 `36442062…CEAF0`）。
+- 安装命令：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/dsh-enkeep-0.1.0.tgz`；pnpm 完成，19 个直接依赖均在。
+- 安装副本哈希与源码一致：`requirements.js 8854EAB4…`、`client.js 08AEC505…`、`index.js 9CEC67E8…`。
+- 配置哈希安装后仍为 `33ABD327…4238C`（未改）；`dsh --profile web --dump-config` exit 0。
+- 运行中的 web（PID 11520，08:54 启动）仍是旧构建：`/dsh-enkeep-requirements/global` 返回 404、旧 `/state` 返回 200；**未重启**，等待用户手动重启。
+- 回滚：停 web 后把备份 `dsh-enkeep/` 复制回 `node_modules/dsh-enkeep`，或 `dsh plugin --profile web add file:C:/Users/mason/.dsh/profiles/web/vendor/dsh-enkeep-0.1.0.tgz`（旧包 SHA256 `CBC16B01…4D2B`）；配置无需回滚（哈希未变）。
 
 ## 3. 验收矩阵（总表）
 

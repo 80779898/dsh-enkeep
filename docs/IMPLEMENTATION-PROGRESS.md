@@ -555,3 +555,14 @@
   6. 文档一致性：DETAIL settings 条目改英文；实施计划 Step 2 证据改为「离线矩阵已过」。
 - 明确未改：会话事件名/投影 key/字段、现有 4 条数据、index.js 既有配置、运行 profile、任何配置层；旧 dock 组件/旧 CSS/旧 localStorage 展开态属按方案删除，已在 DETAIL 记录。
 - 复审结论：D1–D7 均逐项核对；无 Critical / Important 代码缺陷；其余为 Minor（全局与会话路由的 JSON+action 解析有小段重复；首开面板会并发两次 GET；跨标签并发全局写为最后写入者胜，已在方案风险中注明）。代码/离线范围**通过**；安装态 DOM/HTTP 矩阵/模型 scope 调用/迁移仍属 Step 9，需明确批准。
+
+## 修订三十八：安装到 web profile（2026-12-10 20:29，待手动重启）
+
+- 授权：用户明确要求「打包安装更新」，并说明重启由用户手动执行。
+- 备份（安装前）：~/.dsh/profiles/web/.backups/20261210-202859/，含 cordis.patch.yml、package.json、pnpm-lock.yaml、旧 dsh-enkeep/；配置备份与原件 SHA256 均为 33ABD32795171F280645E8C057C8E6009D6F5C488E53E9207280C914CCC4238C。
+- tarball：`vendor/dsh-enkeep-0.1.0.tgz`，455,568 B，SHA256 `36442062…CEAF0`，51 files。
+- 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/dsh-enkeep-0.1.0.tgz`；pnpm 完成，`dsh plugin list` 19 个直接依赖齐全；pnpm 输出 `+1 -48` 为清理 lockfile 之外的冗余包，lockfile 仅 dsh-enkeep 依赖行变化 5 行。
+- 校验：安装副本 `requirements.js 8854EAB4…`、`client.js 08AEC505…`、`index.js 9CEC67E8…` 与仓库一致；`cordis.patch.yml` 哈希不变（17 个 id），`dsh --profile web --dump-config` exit 0。
+- 运行态：web PID 11520 仍为 08:54 启动的旧构建；`GET /dsh-enkeep-requirements/global` 404、旧 `/state` 200，证明**未自动重载**；需用户手动重启后新按钮/新路由才生效。
+- 回滚：停 web → 备份 `dsh-enkeep/` 复制回 `node_modules/dsh-enkeep`；或重新安装旧包 `C:/Users/mason/.dsh/profiles/web/vendor/dsh-enkeep-0.1.0.tgz`（SHA256 `CBC16B01…4D2B`）。配置无需回滚。
+- 未做：重启、安装态 DOM/HTTP 矩阵、现有 4 条迁移（待重启后执行）。
