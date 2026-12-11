@@ -75,25 +75,20 @@ export const MAX_BODY = 32 * 1024
 const SESSION_ID = /^session-[A-Za-z0-9-]{1,120}$/
 
 /**
- * 注入用的动态上下文名与顺序。
+ * 注入用的系统提示词 section 名与顺序。
  *
- * 注意：这里用 `systemPrompt.context` 而不是 `systemPrompt.section`。原因：
- * dsh-assistant 的 main 预设会在 agent 作用域里注册一个 `complete: true` 的
- * 系统提示词段（见 dsh-assistant/src/sessions.js），装配时它会被“恢复为唯一
- * 段”，全局 section 直接被丢弃——实测 a46b（助手预设会话）里 section 的
- * text provider 即使求值，其文本也不会进入该会话的模型请求。而动态上下文在
- * 装配 waterfall 里照常解析，
- * 会作为 loop 拥有的 runtime-context 快照消息随请求下发，且快照变化时才
- * 重写；compaction 把它从 surface 移走后，下一次装配会重新生成。
- * 对标准预设同样生效，因此统一走上下文，避免两套注入互相重复。
+ * 要求必须每轮都出现在系统提示词里，且不能因为要求变化产生新的
+ * runtime-context 快照；因此使用 `systemPrompt.section`，而不是 context。
+ * section 的 text 函数在每次装配时同步读取会话投影与全局快照，两域都空
+ * 时返回空串，由 `renderPrompt` 过滤掉空段。
  *
- * 顺序取最大：runtime context 内按 order 升序拼接，要求清单放在最后，
- * 离用户最新消息最近。
+ * order 取 9500：位于工具说明之后、`STRUCTURED_OUTPUT`（9900）之前，
+ * 靠近系统提示词尾部；要求变化只影响该位置之后的缓存。
  */
-export const CONTEXT_NAME = 'enkeep:requirements'
-export const CONTEXT_ORDER = 900
+export const SECTION_NAME = 'enkeep:requirements'
+export const SECTION_ORDER = 9500
 
-/** 注入块标题；验收与客户端都按这个字符串判断“有没有要求段”。 */
+/** 注入块标题；验收按这个字符串判断“有没有要求段”。 */
 export const SECTION_HEADING = '## Requirements (persistent)'
 
 export const GLOBAL_SECTION_HEADING = 'Global (all conversations):'
@@ -534,7 +529,7 @@ function renderLines(items) {
 }
 
 /**
- * 把两域合并成一段运行时上下文；两域都空返回空串（不产生空段）。
+ * 把两域合并成一段系统提示词 section 文本；两域都空返回空串（不产生空段）。
  * 去重：同一文本两域都有时只保留“当前对话”那条（会话优先），
  * 与注入里的优先级说明保持一致。
  *
@@ -554,20 +549,19 @@ export function renderRequirements(globalItems, sessionItems) {
 }
 
 /**
- * 安装动态上下文注入（S2）。无 agent / 两域都空时返回空串，不污染标题生成等
- * 无会话上下文的装配。
+ * 安装系统提示词 section 注入（S2）。无 agent / 两域都空时返回空串，
+ * 不污染标题生成等无会话上下文的装配。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {ReturnType<typeof createGlobalStore>} [store]
  */
-export function installRequirementsContext(ctx, store) {
+export function installRequirementsSection(ctx, store) {
   ctx.effect(() => {
     try {
-      const dispose = ctx.systemPrompt.context({
-        name: CONTEXT_NAME,
-        order: CONTEXT_ORDER,
+      const dispose = ctx.systemPrompt.section({
+        name: SECTION_NAME,
+        order: SECTION_ORDER,
         interpolate: false,
-        required: true,
         text: (context) => {
           const agent = context?.agent
           if (agent === undefined || agent === null) return ''
@@ -579,10 +573,10 @@ export function installRequirementsContext(ctx, store) {
       })
       return dispose
     } catch (error) {
-      console.error('[enkeep] requirements context 注册失败：', error)
+      console.error('[enkeep] requirements section 注册失败：', error)
       return undefined
     }
-  }, 'enkeep: requirements context')
+  }, 'enkeep: requirements section')
 }
 
 // ---------------------------------------------------------------------------
@@ -999,7 +993,7 @@ export async function installRequirementsTool(ctx, store) {
 }
 
 /**
- * enkeep 入口调用：数据面、运行时上下文注入、模型工具各挂一个独立安装器，
+ * enkeep 入口调用：数据面、系统提示词 section 注入、模型工具各挂一个独立安装器，
  * 每个安装器独立等待自己的服务，缺一个只缺一块，不拖垮 enkeep。
  *
  * @param {import('@deepseek-ai/cordis').Context} ctx
@@ -1022,9 +1016,9 @@ export function installRequirements(ctx, options = {}) {
   })
   ctx.inject(['systemPrompt', 'sessionProjections', 'sessions'], (serviceCtx) => {
     try {
-      installRequirementsContext(serviceCtx, store)
+      installRequirementsSection(serviceCtx, store)
     } catch (error) {
-      console.error('[enkeep] requirements context 安装失败：', error)
+      console.error('[enkeep] requirements section 安装失败：', error)
     }
   })
   ctx.inject(['tools', 'sessions', 'sessionProjections'], (serviceCtx) => {

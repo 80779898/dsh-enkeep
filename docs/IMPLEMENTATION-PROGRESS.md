@@ -574,3 +574,44 @@
 - 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261210-230108/dsh-enkeep-0.1.0.tgz`；安装副本 `requirements.js/client.js/index.js/state.js/package.json` 与仓库 `4d9f349` 哈希全部一致；`cordis.patch.yml` 仍 12,268 B / `33ABD327…4238C`。
 - 运行：web PID 31308 未重启，`GET /dsh-enkeep-requirements/global` 200；安装内容与已加载版本相同，无需重启。
 - 备份：`~/.dsh/profiles/web/.backups/20261210-230108/`（配置/package/lock/旧安装目录）；回滚可用 `profiles/web/vendor/dsh-enkeep-0.1.0.tgz` 旧包。
+
+## 修订四十：要求注入从 context 迁移到 systemPrompt.section（离线）
+
+- 触发：用户要求把要求清单放进系统提示词，避免 runtime-context 快照随要求变化重复累积；按 `docs/REQUIREMENTS-SECTION-MIGRATION-PLAN.md` 实施。
+- 代码（`requirements.js`）：
+  - `CONTEXT_NAME` / `CONTEXT_ORDER` → `SECTION_NAME` / `SECTION_ORDER`；值分别为 `enkeep:requirements` / `9500`。
+  - `installRequirementsContext()` → `installRequirementsSection()`；`ctx.systemPrompt.context({...})` → `ctx.systemPrompt.section({...})`。
+  - 删除 `required: true`，保留 `interpolate: false` 和原有同步 `text(context)` 链路。
+  - 更新文件头/注册器注释、安装调用与错误日志。
+- 测试：
+  - 新增 `test/requirements-section.test.mjs`，11 项全过：注册参数、无 agent、global-only、session-only、both、去重、空、特殊字符、子代理根会话、父会话缺失回退、动态更新。
+  - 用真实 DSH `renderPrompt` 做临时集成检查：标题恰好 1 次、特殊字符原样保留、空场景为 0 长度、无 runtime-context 前缀；临时脚本已删除。
+- 文档：`DETAIL.md` 的注入描述改为 section/order 9500；本记录；旧要求计划加历史标注。
+- 离线审查：D1–D7 逐项核对通过，无 Critical / Important；已知 Minor：`DETAIL.md` 的 CRLF 提示为既有问题，order 9500 由注册参数与测试字面断言覆盖，未单独驱动真实 `SystemPrompt.assemble` 做排序测试。
+- 安装：已按用户“全部任务”指令打包并安装到 web profile；未重载、未重启。
+  - 备份：`C:/Users/mason/.dsh/profiles/web/.backups/20261211-155621/`（`cordis.patch.yml`、`package.json`、`pnpm-lock.yaml`、旧 `dsh-enkeep/`）。
+  - tarball：`C:/dev/dsh-enkeep/vendor/install-20261211-155632/dsh-enkeep-0.1.0.tgz`，423,813 B，SHA256 `5AB1AC6A…CAFCB`。
+  - 安装命令：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261211-155632/dsh-enkeep-0.1.0.tgz`；pnpm 完成。
+  - 安装副本 `requirements.js/index.js/client.js/state.js` 与源码 SHA256 全部一致；`cordis.patch.yml` 哈希仍为 `E207D2D9…46632`；`dsh --profile web --dump-config` exit 0。
+  - 运行中的 web 仍是重启前构建；安装态冒烟、模型标记、日志快照检查待用户手动重启后执行。
+  - 安装副本静态加载检查：以 fake context 导入已安装的 `requirements.js`，注册到 `systemPrompt.section`，name `enkeep:requirements`、order `9500`、无 `required`，文本含测试标记；`installed-section-check=ok`。
+- Step 7 回滚预演（临时环境，不触碰用户 profile）：
+  - 旧包 `vendor/install-20261211-143500/dsh-enkeep-0.1.0.tgz`，414,577 B，SHA256 `8D021DB1…43F66F`。
+  - 解包后旧 `requirements.js` 仍注册 `systemPrompt.context`，order `900`、`required: true`；fake context 渲染 `ROLLBACK-OK` 成功。
+  - 在独立临时前缀执行 `npm install`，旧包可安装，安装副本 `requirements.js` SHA256 `C1328499…4CD33` 与安装前一致。
+- 自检修正：临时回滚测试中的 `npm init -y --prefix` 误改了仓库根 `package.json`；已用 `git restore -- package.json` 回滚，`git status` 不再显示该文件；该误改发生在打包之后，未进入 tarball，也未影响已安装副本。
+- 临时目录与临时检查脚本已清理；待办：重启后按计划 Step 6 做测试会话冒烟，随后完成 Step 7 收尾与最终全面检查。
+
+## 修订四十一：安装态冒烟通过（2026-12-11 16:06 重启后）
+
+- 重启确认：`dsh web` 新进程 PID `29428`，启动时间 `2026-12-11 16:06:45`，已加载新安装副本。
+- 测试会话：`session-4d7ca20d-1d7d-4cd8-9938-8e8afb9621c8`，通过 `session/create` 新建，不使用用户当前会话。
+- 测试要求：`r-mxipnpab-5k42`，文本“每次回复第一行只写 `REQUIREMENTS-OK`，不要解释”；经插件 HTTP `apply` 写入，随后 update 为 `REQUIREMENTS-UPDATED`，最后 remove，测试会话当前 state 为 0 项。
+- 注入证据（`session/follow` 快照）：
+  - 最新 `system/message` 的 `system-prompt` 文本中 `## Requirements (persistent)` 恰好 1 次，并包含测试标记；证明要求进入模型可见的系统提示词，而不是 runtime-context。
+  - 同会话 `runtime-context` 的 sections 仅为 `working-directory:current`、`sandbox:policy`、`approval:policy`、`harness:source`、`app:web-surface`，没有 Requirements 块或测试标记。
+  - add 后模型首行 `REQUIREMENTS-OK`；update 后模型首行 `REQUIREMENTS-UPDATED`。
+  - remove 后最新 system prompt 的 Requirements 标题计数为 0、无旧标记；模型回复仍复述旧标记，这是会话历史影响，不作为注入验收依据。
+- 当前用户会话 `session-7a4a4963-ccf0-4795-80ac-4a6a06db24d1` 的 enkeep state 为 0 项；全局 requirements 仍为 0 项；`cordis.patch.yml` 哈希仍为 `E207D2D9…46632`。
+- 测试会话保留作为证据；测试要求已删除；临时 WebSocket/检查脚本已清理。
+- 最终审查（安装态后）：D1–D7 逐项核对通过，无 Critical / Important；Minor 为 `DETAIL.md` 的既有 CRLF 提示，以及安装包内文档停留在打包时版本（代码/测试与源码哈希一致）。结论：**通过**。

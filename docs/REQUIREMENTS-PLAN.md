@@ -4,6 +4,8 @@
 > 全局 / 当前对话双域。现行设计见 `docs/REQUIREMENTS-SCOPES-PLAN.md`，实施步骤见
 > `docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md`；本文件保留为第一版（单域）方案与
 > 审核记录。
+>
+> **注入通道再次更新**：现行方案见 `docs/REQUIREMENTS-SECTION-MIGRATION-PLAN.md`，要求注入已从 `systemPrompt.context` 迁移为 `systemPrompt.section`；本文件的 context 设计仅作历史记录。
 
 > 目标：给每个会话维护一份持久的「要求」清单。助手把用户提出的长期约束、偏好、
 > 格式规则逐条记进去；清单显示在输入框上方，默认折叠，用户可展开、修改、删除；

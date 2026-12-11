@@ -3,6 +3,8 @@
 > 状态：**已实现；已安装并运行最新构建（2026-12-10 22:46 启动，23:01 重新打包安装；无需重启）**；入口 A、全局仅根会话可改、现有 4 条迁移、总数徽标均按 §9 执行。
 > 本文为设计依据；实施步骤与离线验收见 `docs/REQUIREMENTS-SCOPES-IMPLEMENTATION-PLAN.md`。
 > 安装/端到端验收（含迁移）需用户明确批准后执行。
+>
+> **注入通道更新**：现行方案见 `docs/REQUIREMENTS-SECTION-MIGRATION-PLAN.md`，要求注入已从 `systemPrompt.context` 迁移为 `systemPrompt.section`；本文件的 context 描述仅作历史记录。
 
 ## 1. 目标
 
