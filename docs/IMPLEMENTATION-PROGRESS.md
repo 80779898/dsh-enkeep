@@ -615,3 +615,14 @@
 - 当前用户会话 `session-7a4a4963-ccf0-4795-80ac-4a6a06db24d1` 的 enkeep state 为 0 项；全局 requirements 仍为 0 项；`cordis.patch.yml` 哈希仍为 `E207D2D9…46632`。
 - 测试会话保留作为证据；测试要求已删除；临时 WebSocket/检查脚本已清理。
 - 最终审查（安装态后）：D1–D7 逐项核对通过，无 Critical / Important；Minor 为 `DETAIL.md` 的既有 CRLF 提示，以及安装包内文档停留在打包时版本（代码/测试与源码哈希一致）。结论：**通过**。
+
+## 修订四十二：清理、提交、推送与最终安装（2026-12-11 16:36）
+
+- 清理：测试会话 `session-4d7ca20d-1d7d-4cd8-9938-8e8afb9621c8` 的 session 目录与 projcache 已删除；临时 WebSocket/检查脚本、回滚临时目录均已清理；用户当前会话与全局要求保持 0 项。
+- 提交：`62fe424 feat(requirements): inject via systemPrompt.section`，只包含本任务文件；`docs/DETAIL.md` 仅暂存迁移行，此前任务的未提交改动保留在工作区。
+- 推送：`origin/main` 已更新，`595f2a4..62fe424`。
+- 最终打包安装：
+  - tarball `vendor/install-20261211-163557/dsh-enkeep-0.1.0.tgz`，425,500 B，SHA256 `FEAC40A2…98E162`。
+  - 备份 `profiles/web/.backups/20261211-163552/`。
+  - 安装副本 `requirements.js/index.js/client.js/state.js` 与源码 SHA256 全部一致；`cordis.patch.yml` 仍为 `E207D2D9…46632`；`dsh --profile web --dump-config` exit 0。
+  - 运行中的 web 仍为 PID `29428`；本次只更新包内文档与安装路径，代码与已通过 live smoke 的构建一致，无需为本次安装重启。
