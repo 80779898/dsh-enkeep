@@ -59,7 +59,7 @@ different one.
 
 - DSH: `>=0.3.0-rc.2 <0.4.0-0` (see `engines.dsh`)
 - Current compatibility baseline: DSH `0.3.0-rc.2`, Web profile
-- Plugin version: `0.2.9`
+- Plugin version: `0.3.0`
 - No required third-party plugins; git-panel and Mermaid integration are
   optional styling hooks.
 
