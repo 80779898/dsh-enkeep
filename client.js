@@ -1847,18 +1847,11 @@ window.__ModuleLoader__.load({
       return pinnedStoreSingleton
     }
 
-    // Strip markdown / @mentions / slash-command prefixes down to readable plain
-    // text for the one-line prompt bar. Conservative on purpose: never parse or
-    // execute content, just remove the common wrappers and collapse whitespace.
+    // 折叠成单行用于「上一条指令」条。刻意**保留原文**：不再剥离 markdown 标记、
+    // @提及、/命令前缀——那些清洗会让条上显示的文本与用户实际提交的指令不一致。
+    // 只做无害的空白归一；时间戳由调用方在 clone 上删 [data-clock] 去掉。
     function cleanPromptText(raw) {
-      let text = String(raw == null ? '' : raw).replace(/\r/g, '')
-      text = text.split('\n').map((line) => line.trim()).filter(Boolean).join(' ')
-      text = text.replace(/^[>#*+`\-]+\s*/, '')            // leading markdown markers
-      text = text.replace(/\*\*|__|`/g, '')                 // inline bold/code marks
-      text = text.replace(/@[^\s@#]+/g, '')                 // @mentions / @file refs
-      text = text.replace(/^\/[A-Za-z][\w-]*\s*/, '')       // leading /command
-      text = text.replace(/\s+/g, ' ').trim()
-      return text
+      return String(raw == null ? '' : raw).replace(/\r/g, '').replace(/\s+/g, ' ').trim()
     }
 
     // LastPromptDockBar: a full-width row in the conversation.input.dock LIST
@@ -1875,7 +1868,14 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
         const scan = () => {
-          const nodes = document.querySelectorAll('[data-slot="conversation.chat.flow"] [data-chat-flow-kind="user"]')
+          // 0.3 把「插话发送」渲染成 `data-chat-flow-kind="steering"`，不是 `user`。
+          // 只查 user 时，最后一次提交若是插话，条上会退回显示上一条普通指令——
+          // 这正是「上一条指令与最后提交不一致」的根因（实测 flow 尾部为
+          // user,user,user,user,steering，条上却显示最后一个 user）。
+          // 两类一起查，querySelectorAll 按文档顺序返回，取最后一个即真正的最新提交。
+          const nodes = document.querySelectorAll(
+            '[data-slot="conversation.chat.flow"] [data-chat-flow-kind="user"],' +
+            '[data-slot="conversation.chat.flow"] [data-chat-flow-kind="steering"]')
           const last = nodes.length ? nodes[nodes.length - 1] : null
           let next = ''
           if (last) {
