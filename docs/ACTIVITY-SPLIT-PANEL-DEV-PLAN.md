@@ -1,5 +1,9 @@
 # dsh-enkeep 浮动活动区「上下分栏 + 当前对话外派面板」开发计划（最终定稿）
 
+> ⛔ **整份已废弃（0.2.2 起）**：「当前对话外派面板」随 `dsh-assistant` 体系移除，
+> 相关代码已删净（`client.js` 内 `WorkerSubtree` / `activeWorkerId` / `dispatch`
+> 等标识命中 0）。本文档仅作历史记录，**不得作为行为基准**。
+
 > 文档性质：**最终开发计划**。开发按本文件执行，不再讨论备选方案。
 > 依据：用户拍板的最终方案；上次评估任务 `da-task-d8899bb8` 的结论（见 `C:\Users\mason\.dsh\dsh-assistant\tasks.jsonl` 中该任务的 `report.summary`，执行目录 `C:\Users\mason\.dsh\dsh-assistant\work\enkeep-activity-c721d2ed22e5`）。
 > 边界：只规划 dsh-enkeep 活动区改造及配套只读数据桥；不改 worker 会话模型、不改 DSH 核心与官方插件。
@@ -45,10 +49,10 @@
 | 活动区是浮动条 `ActivityBar`，注册在 `shell.overlay`，新 id 不与官方 11 项冲突；槽位自动注入 `useSessions/useSessionStatus/useWorkspaces`，无需自行订阅 | `C:\dev\dsh-enkeep\client.js:1243`、`client.js:2732-2752`（`id:'dsh-enkeep.activity-bar'`, `order:100`）；`UPGRADE-ADAPTATION.md:60,84-86` |
 | 当前顶层为两 tab：`activeTab` state + 两个 `role=tab` 按钮（对话/外派任务），计数取当前 tab 条数 | `client.js:1246`、`client.js:1532-1543` |
 | `selectActivity` 从 `useSessions` 出 conversations/dispatch 两组；`current` 靠 `retainedBy.mainView` 引用数 > 0 内部算出但未返回；外派靠 `da-worker-` 前缀 / `agentPreset==='dsh-assistant-worker'` 识别 | `client.js:729-787`（`:735-740` current、`:723-728` 识别、`:783-787` 返回） |
-| `ActivityBar` 的 `inject` 没有传 `sessionId` prop，只有 `useSessions` 等标准 hooks；助手模式判定须从 `useSessions` 行的 `projectionValues.agentPreset` 取 | `client.js:2736-2752`；`ASSISTANT-TASK-PANEL-PLAN.md:572,610` |
+| `ActivityBar` 的 `inject` 没有传 `sessionId` prop，只有 `useSessions` 等标准 hooks；助手模式判定须从 `useSessions` 行的 `projectionValues.agentPreset` 取 | `client.js:2736-2752`；`（ASSISTANT-TASK-PANEL-PLAN.md 已删除，见 git 历史）:572,610` |
 | `openSession` 为异步调用（点击行 → `uiWorkspace.openSession`），会滞后；评估已指出「openSession 异步致滞后」是串数据风险 | `client.js:2667-2673`；`da-task-d8899bb8` 报告 summary「边界」段 |
-| worker 会话无父链接，归属只在任务的 `sourceSessionId`；现有 stats 接口只回计数、无会话映射 | `da-task-d8899bb8` 报告 summary「现状/评估」段；`TOPBAR-TASK-STATS-PLAN.md:70-84` |
-| dsh-assistant 已有软挂载只读路由范式（stats）：`ctx.get('webServer')` 软依赖 + 自定义头 + 能力探测 + disposer；**不在顶层 inject**（顶层 inject 缺席服务会 PENDING） | `TOPBAR-TASK-STATS-PLAN.md:86-97,103-120`；`qq.js` 软依赖范式 `:92` |
+| worker 会话无父链接，归属只在任务的 `sourceSessionId`；现有 stats 接口只回计数、无会话映射 | `da-task-d8899bb8` 报告 summary「现状/评估」段；`（TOPBAR-TASK-STATS-PLAN.md 已删除，见 git 历史）:70-84` |
+| dsh-assistant 已有软挂载只读路由范式（stats）：`ctx.get('webServer')` 软依赖 + 自定义头 + 能力探测 + disposer；**不在顶层 inject**（顶层 inject 缺席服务会 PENDING） | `（TOPBAR-TASK-STATS-PLAN.md 已删除，见 git 历史）:86-97,103-120`；`qq.js` 软依赖范式 `:92` |
 | enkeep 自身 Host 路由范式：`ctx.webServer.register({kind:'prefix',...})` + 自定义头 + `ctx.effect` 清理 | `C:\dev\dsh-enkeep\index.js:288-305,459-476` |
 | 客户端 fetch 范式：同源相对路径 + 自定义头 + `cache:'no-store'` + 单飞（`inFlight`）+ 序号守卫（`seqRef`）+ `AbortController`，页面隐藏停轮询 | `client.js:970-1037`（`AssistantTaskStats`）、`:939-941` 常量 |
 | CSS 用幂等 `<style data-plugin-css="enkeep-activity">` 注入，disposer 移除；浮层根 `pointer-events:auto` | `client.js:85-86` `ACTIVITY_CSS`、`client.js:236-239` `installActivityStyle`、`client.js:96` |

@@ -44,7 +44,6 @@ inject(key, callback: () => SlotInjectionEffect): () => void;
 - 不改外派接口、轮询频率、过滤与排序规则；
 - 不改 `package.json`（`files` / `dsh.inject` 保持原样）；
 - 不动历史计划文档中已固化的记录（`IMPLEMENTATION-PROGRESS.md` 的「修订九」等属历史事实，只追加不改写）；
-- 不与别的对话产生的未跟踪文档（`RIGHTBAR-*`、`docs/*-PLAN.md`）混提交。
 
 ### 1.3 承诺边界
 
@@ -220,7 +219,6 @@ void form.set('sidebarMode', next).then((accepted) => { if (!accepted) { … } }
 - 浏览器：无头 Edge 走 `playwright-core`（`C:\Users\mason\.dsh\profiles\web\node_modules\playwright-core`，Edge `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`），断言五项——Enkeep 模式（`[data-enkeep-sidebar]` 存在、面板行隐藏、品牌 `Enkeep`、切换键「官方侧栏」）、切官方（面板行恢复、我们整块卸载）、切回、刷新后仍是 Enkeep、外派子树仍可用（用 `window.fetch` 桩喂真实 `da-worker-*` id：选中助手行后子行 1 条、点它父行仍选中且子行高亮）。
 **③ 完成标志**：静态检查 0；三方 SHA256 相等；五项浏览器断言全绿；会话/工作区行数与改造前一致（当前 15 / 17）；若执行了 S8，包内文件数 40（含 `docs/BOOT-FAILURE-DIAGNOSIS.md`）。
 **④ 验收方法**：把输出逐项贴进进度文档；`pageerror` 必须为空数组。
-**⑤ 成功标准**：全部通过；`cordis.patch.yml` 的用户配置项（`chatWidth: wide`、`sidebarMode: enkeep`、`activityWindowHours: 99`、`activityItemLimit: 6`、`quickPromptCount: 12`、`showSendModeButtons: false`）保持不变。
 
 ### 步骤 10｜文档同步与提交
 

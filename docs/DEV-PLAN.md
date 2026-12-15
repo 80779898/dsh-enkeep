@@ -1,6 +1,5 @@
 # dsh-enkeep 开发计划（步骤 / 功能 / 技术 / 验收标准）
 
-> 范围：只做两件事——**聊天区宽窄切换**、**侧栏按钮 + 显隐开关**（侧栏左右切换不做）。
 > 约束：纯插件实现，不依赖 dsh-wordbox 等其他插件；宽屏接管并撤销旧补丁 wb-01/wb-05。
 > 参照样本：本机 `@xmanrui/dsh-im` v5.7.0 的 `sidebar.panellist` + `main` + `settings.section` 范式。
 > 本机版本：DSH 0.2.1-rc.2；文档版本偏差见 `~/.dsh/references/dsh-plugin-dev/插件开发流程.md`。

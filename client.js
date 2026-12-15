@@ -9,7 +9,7 @@
  *      itself, and 100% resolves in differing containing blocks).
  *   2) Activity left column: we shadow the official sidebar's child seats
  *      (brand mark, brand name, browsing area) so the whole column is ours: our
- *      logo, our title, our two new-session buttons in place of the official
+ *      logo, our title, our standard new-session entry in place of the official
  *      new-session row, a stacked conversation/workspace list, and one footer
  *      action that switches back to the official sidebar. The official shell
  *      keeps drawing the frame, which is what keeps the native collapse/widen
@@ -33,12 +33,12 @@ window.__ModuleLoader__.load({
       ? ReactDOM.createPortal(node, document.body)
       : node
 
-    // Official primitives are a platform static module (react / primitives are
-    // injected by the loader). Reusing the app's own markdown renderer and icon
-    // set keeps the skill viewer visually identical to the rest of DSH and
-    // avoids bundling a second markdown implementation.
+    // Official primitives are injected by the client loader; 0.3 recommends the
+    // `/client` subpath. Reusing the app's own markdown renderer and icon set
+    // keeps the skill viewer visually identical to the rest of DSH and avoids
+    // bundling a second markdown implementation.
     let primitives = null
-    try { primitives = require('@deepseek-ai/dsh-client-ui-primitives') } catch (error) {
+    try { primitives = require('@deepseek-ai/dsh-client-ui-primitives/client') } catch (error) {
       console.warn('[enkeep] ui primitives unavailable:', error)
     }
     // `MarkdownText` is memo/forwardRef-wrapped, so it is an object, not a
@@ -50,17 +50,17 @@ window.__ModuleLoader__.load({
     const IconInspectPath = primitives && primitives.IconInspectOutlineRegular ? primitives.IconInspectOutlineRegular : null
     const IconTrashPath = primitives && primitives.IconTrashOutlineRegular ? primitives.IconTrashOutlineRegular : null
 
-    // The app's markdown renderer reads per-block labels (`labels.code.*` for the
-    // code-block toolbar, `labels.footnotes.*`), so a bare `text` prop throws as
-    // soon as the body contains a fenced block. Supply the strings ourselves —
+    // 0.3's MarkdownText requires localized labels. `labels.code` drives the copy
+    // button and code toolbar, while `labels.footnotes` is a plain string (a
+    // nested object now fails React rendering). Supply the strings ourselves —
     // the surrounding look comes from the official markdown design tokens.
     const MARKDOWN_LABELS = {
       code: {
         copyLabel: '复制代码',
         copiedLabel: '已复制',
-        toolbarLabels: { copy: '复制代码', copied: '已复制', wrap: '自动换行', unwrap: '取消自动换行' },
+        toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '取消自动换行' },
       },
-      footnotes: { title: '脚注', backLabel: '返回正文' },
+      footnotes: '脚注',
     }
 
     // Skill body / delete routes live next to the legacy list route on the Host.
@@ -262,14 +262,15 @@ window.__ModuleLoader__.load({
       // 深色主题只压「白」这一项：DSH 深色正文接近纯白（#f9fafb），大面积压在
       // #151517 上比同屏 VS Code 刺眼。三档由 darkTextTone 决定（Host 把
       // --enkeep-fg 写到 :root；default 档移除变量，落回字面量 #f9fafb）。
-      // 规则全部写在我们自己的样式表里，回落值用字面量而不是 DSH 令牌，这样
-      // DSH 升级改令牌名也不会把我们的界面拖回近白。
-      // 覆盖范围：
+      // 规则全部写在我们自己的样式表里；深色根规则回落到近白字面量
+      // #f9fafb，组件内次要文字仍允许用官方令牌作二次回落。
+      // 覆盖范围（只影响自有表面，不再压官方聊天正文）：
       //   1) 自有根：侧栏 / 查看器 / 弹窗 / 复制提示 / 上次提问条；
       //   2) 落在官方座位里、不在任何自有根下的两块：品牌名、底部切换键；
-      //   3) 查看器里自带文字色的代码块容器（`md-code-block` 及其横幅/正文）；
-      //   4) 官方 markdown 容器——它自己声明了 color，优先级高于外层容器，
-      //      只能按稳定的 CSS 模块前缀 `_markdown_` 命中，否则聊天正文仍是近白。
+      //   3) 查看器里的代码块：用 0.3 稳定的 `.md-code-block` 与
+      //      `data-code-block-*` 钩子，不再匹配 CSS Modules 生成类名；
+      //   4) 查看器内 MarkdownText 根的颜色来自 `--dsw-alias-label-primary`，
+      //      在查看器根上覆盖该 token，避免用 `_markdown_` 命中官方聊天。
       'body[data-ds-dark-theme] [data-enkeep-sidebar],',
       'body[data-ds-dark-theme] [data-enkeep-viewer],',
       'body[data-ds-dark-theme] [data-enkeep-modal],',
@@ -278,23 +279,35 @@ window.__ModuleLoader__.load({
       'body[data-ds-dark-theme] [data-enkeep-brand],',
       'body[data-ds-dark-theme] [data-enkeep-switch]{color:var(--enkeep-fg, #f9fafb);}',
       'body[data-ds-dark-theme] [data-enkeep-sidebar] [data-enkeep-new],',
-      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="md-code-block"],',
-      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="_bannerWrap_"],',
-      'body[data-ds-dark-theme] [data-enkeep-viewer] [class*="md-code-block"] [class*="_content_"],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] .md-code-block,',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] .md-code-block [data-code-block-banner],',
+      'body[data-ds-dark-theme] [data-enkeep-viewer] .md-code-block [data-code-block-content],',
       'body[data-ds-dark-theme] [data-enkeep-viewer] pre,',
       'body[data-ds-dark-theme] [data-enkeep-viewer] code,',
       'body[data-ds-dark-theme] [data-enkeep-modal] strong,',
       'body[data-ds-dark-theme] [data-enkeep-modal] p,',
       'body[data-ds-dark-theme] [data-enkeep-modal] code{color:var(--enkeep-fg, #f9fafb);}',
-      'body[data-ds-dark-theme] [class*="_markdown_"]{color:var(--enkeep-fg, #f9fafb);}',
       // Shiki code blocks carry an inline `color:var(--shiki-foreground)`; when
       // that variable is undefined the declaration is invalid and the block
       // falls back to inheriting the official near-white. Defining it on our
       // viewer root makes the plain code text follow the tone too (syntax
       // tokens keep their own colours).
       'body[data-ds-dark-theme] [data-enkeep-viewer]{--shiki-foreground:var(--enkeep-fg, #f9fafb);}',
+      // MarkdownText 根声明 `color: var(--dsw-alias-label-primary)`。在查看器根上
+      // 覆盖该 token，比匹配生成类名更稳定，也只影响我们自己的表面。
+      'body[data-ds-dark-theme] [data-enkeep-viewer]{--dsw-alias-label-primary:var(--enkeep-fg, #f9fafb);}',
       '[data-enkeep-activity-list]{display:flex;flex-direction:column;gap:4px;',
-      'flex:1 1 auto;min-height:0;}',
+      'flex:0 0 auto;}',
+      // 0.3 侧栏的官方外壳把 `sidebar.workspaces` 包进 `_regionArea`，它是
+      // 滚动区 flex 列里的一个 `flex:0 1 auto` 项。enkeep 各区块若仍是
+      // `flex:1 1 auto`+`min-height:0`，收缩链会把整个区域压到 18px，
+      // 于是「对话」「提示词」两块叠在一起、列表只露出第一行（实测 264×18）。
+      // 这里把自绘区块和它们的官方容器都钉成不可收缩：内容多就让官方
+      // scrollArea 自己滚，绝不允许被压扁。
+      'html[data-enkeep-surface] [data-enkeep-sidebar],',
+      'html[data-enkeep-surface] [data-enkeep-section],',
+      'html[data-enkeep-surface] div:has(> [data-slot="sidebar.workspaces"]){',
+      'flex:0 0 auto;min-height:auto;}',
       // 只纵向滚动：横向一律裁掉。侧栏最窄 264px，出现横向滚动条只可能是
       // 某个子项算宽了（历史上是 width:100% + padding 的 content-box 叠加）。
       // 侧栏是两块同级区域：上「对话」、下「提示词/工作区/技能」。两块各自
@@ -310,12 +323,12 @@ window.__ModuleLoader__.load({
       '[data-enkeep-conversations-scroll],[data-enkeep-bottom-scroll]{flex:1 1 auto;',
       'min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;',
       'padding:0 var(--dsh-sidebar-inline-padding, 12px);}',
-      // 顶部两个自建入口（回退 + 点击转发目标）：默认被顶栏 22×22 的 +A / +S
+      // 顶部自建入口（回退 + 点击转发目标）：默认被顶栏 22×22 的 +S
       // 小按钮取代（html[data-enkeep-header-new] 时本行 display:none），只有小
       // 按钮注入失败时才显示；小按钮点击转发到这里，复用 runAction / busy。
       // 样式对齐官方 `_newSession`：38px 高、radius-md(12)、1px border-l3、
       // elevated 填充、14px/500 标签、14px 图标、hover 用 floating-hover。
-      '[data-enkeep-new-row]{display:grid;grid-template-columns:1fr 1fr;gap:6px;',
+      '[data-enkeep-new-row]{display:grid;grid-template-columns:1fr;gap:6px;',
       'margin:0 calc(var(--dsh-sidebar-inline-padding, 12px) + 2px) 12px;}',
       '[data-enkeep-new]{box-sizing:border-box;display:inline-flex;align-items:center;',
       'justify-content:center;gap:6px;height:38px;min-width:0;padding:8px 10px;',
@@ -381,60 +394,32 @@ window.__ModuleLoader__.load({
       // 上区列表独立滚动；标题行与底部官方设置行固定。
       // 56px rail：活动列表整体已被 enkeep-header-new 表按 display:none 隐藏
       // （见 installHeaderNew）；下面这些细粒度隐藏规则保留作防御，列表若因故
-      // 恢复显示也不会露出文字/计数/外派子树。收起时只留官方 logo 行、模式开关
+      // 恢复显示也不会露出文字/计数。收起时只留官方 logo 行、模式开关
       // 与官方设置/账号入口。
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-new-row],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-section-head],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-label],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-count],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-assistant-badge],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-row-actions],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-workspace-label],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-list],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-empty],',
-      '[data-enkeep-sidebar][data-collapsed] [data-enkeep-worker-error]{display:none!important;}',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-main],',
       '[data-enkeep-sidebar][data-collapsed] [data-enkeep-activity-workspace]{',
       'justify-content:center;padding:5px 2px;}',
-      // 官方侧栏外壳保留：收窄/显宽与底部设置按钮都是原生的，我们不重画。
-      // 只隐藏全局面板行与官方「新建会话」行（后者由我们顶栏的 +A / +S 小入口
-      // 取代，隐藏的大按钮行只作转发目标与回退），
-      // 做法与 ds-bot 一致（`nav[class*="_panelList"]` 是官方 SidebarRoot CSS
-      // Module 的面板行容器，`[class*="_newSession"]` 是它的新建会话行）。
-      'html[data-enkeep-surface] nav[class*="_panelList"]{display:none!important;}',
-      'html[data-enkeep-surface] [class*="_newSession"]{display:none!important;}',
-      // 外派子树（挂在助手对话行下面）：层级只靠 12px 缩进 + 12px 小字 + 状态点表达，
-      // 不画竖线、不用整行加粗——子行仍是普通行结构，hover 背景画在整行、文字单行省略。
       '[data-enkeep-activity-group]{display:flex;flex-direction:column;min-width:0;}',
-      '[data-enkeep-worker-list]{display:flex;flex-direction:column;gap:1px;',
-      'margin:1px 0 3px 12px;}',
-      '[data-enkeep-worker-item]{display:flex;align-items:center;gap:6px;width:100%;',
-      'box-sizing:border-box;border:0;border-radius:6px;padding:4px 6px;',
-      'background:transparent;color:inherit;cursor:pointer;font-size:12px;text-align:left;}',
-      '[data-enkeep-worker-item]:hover{background:var(--dsw-alias-bg-layer-3);}',
-      // 当前外派：背景 + 左侧强调条，与 hover 区分；点外派只切换高亮，
-      // 上区助手对话与整棵子树都保持不动（见 derived-current 校正的 worker 分支）。
-      '[data-enkeep-worker-item][data-enkeep-worker-current]{',
-      'background:var(--dsw-alias-bg-layer-2);',
-      'box-shadow:inset 2px 0 0 var(--dsw-alias-state-success-primary, #35b37e);}',
-      '[data-enkeep-worker-dot]{flex:0 0 auto;width:6px;height:6px;border-radius:50%;',
-      'background:var(--dsw-alias-text-4, #8b8b8b);}',
-      '[data-enkeep-worker-dot="ongoing"]{background:var(--dsw-alias-state-success-primary, #35b37e);',
-      'animation:enkeep-activity-pulse 1.6s ease-in-out infinite;}',
-      '[data-enkeep-worker-dot="awaiting"]{background:transparent;box-sizing:border-box;',
-      'border:2px solid var(--dsw-alias-state-warn-label, #d89614);}',
-      '[data-enkeep-worker-dot="unread"]{background:var(--dsw-alias-state-warn-label, #d89614);',
-      'box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-warn-label, #d89614) 25%, transparent);}',
-      '[data-enkeep-worker-dot="idle"]{background:var(--dsw-alias-text-4, #8b8b8b);}',
-      '[data-enkeep-worker-label]{flex:1 1 auto;min-width:0;overflow:hidden;',
-      'text-overflow:ellipsis;white-space:nowrap;}',
-      '[data-enkeep-worker-empty]{padding:2px 8px 6px;font-size:12px;opacity:.6;}',
-      // Distinct from the empty state on purpose: "接不到数据" and "确实没有外派"
-      // used to render the same text, which made a broken bridge look healthy.
-      '[data-enkeep-worker-error]{padding:2px 8px 6px;font-size:12px;opacity:.75;',
-      'color:var(--dsw-alias-state-danger-primary, #d9534f);}',
-      '@media (prefers-reduced-motion: reduce){',
-      '[data-enkeep-worker-dot="ongoing"]{animation:none;}}',
+      // 官方侧栏外壳保留：收窄/显宽与底部设置按钮都是原生的，我们不重画。
+      // 只隐藏全局面板行与官方「新建会话」行（后者由我们顶栏的 +S 小入口
+      // 取代，隐藏的大按钮行只作转发目标与回退），
+      // 这两块位于 `sidebar.workspaces` **之外**，enkeep 占位该座位并不会让它们
+      // 消失，必须显式隐藏（漏掉就会在自绘侧栏里露出官方控件）。
+      // 0.3 起不再依赖 CSS Module 哈希：面板行用座位锚点 `data-slot` 定位 nav，
+      // 新建会话行没有座位钩子，改用它稳定的类名后缀 `newSessionRow`（比
+      // `_newSession` 精确，不会连带命中按钮类）。
+      // 0.3 的侧栏 nav 里实际出现的座位是 `sidebar.panellist` 与
+      // `sidebar.panellist.trailing`（`sidebar.panellist.actions` 只在有插件注册
+      // 时才渲染，常驻为 0），所以按座位前缀匹配：`[data-slot^="sidebar.panellist"]`
+      // 实测命中 1 个 nav，而精确匹配 actions 的版本命中 0 个（官方面板行会漏出来）。
+      'html[data-enkeep-surface] nav:has([data-slot^="sidebar.panellist"]){display:none!important;}',
+      'html[data-enkeep-surface] [class*="newSessionRow"]{display:none!important;}',
       '[data-enkeep-activity-empty]{padding:10px 8px;font-size:12px;opacity:.7;text-align:center;}',
       // 工作区行与对话行完全同构：动作按钮 display:none 不占位，hover/聚焦才出现，
       // 这样每行平时的排版不被按钮挤压（此前用常驻 opacity 开关，占位会压缩标题）。
@@ -510,8 +495,6 @@ window.__ModuleLoader__.load({
       '[data-enkeep-activity-label]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
       // 活动数跟在名字后：不参与 flex 伸缩，长名字先省略号、计数不被挤掉。
       '[data-enkeep-activity-count]{flex:none;opacity:.7;font-size:11px;white-space:nowrap;}',
-      // 助手模式徽标「A」：不参与 flex 伸缩，低调次要色，不与状态圆点/高亮抢视觉。
-      '[data-enkeep-assistant-badge]{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:13px;height:13px;padding:0 2px;border-radius:3px;background:var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.08));color:var(--dsw-alias-label-tertiary, #999);font-size:9px;line-height:1;}',
       // Confirm / rename dialogs (centred over the viewport, above the bar).
       '[data-enkeep-modal-mask]{position:fixed;inset:0;z-index:1000;',
       'display:flex;align-items:center;justify-content:center;',
@@ -780,27 +763,6 @@ window.__ModuleLoader__.load({
       '[data-enkeep-editor-input]:focus,[data-enkeep-editor-area]:focus{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-1px;}',
       '[data-enkeep-editor-area]{min-height:220px;resize:vertical;line-height:1.6;}',
       '[data-enkeep-editor-error]{margin:0 0 12px;font-size:12px;color:var(--dsw-alias-state-danger-primary, #d9534f);}',
-      // Alternate send button: absolute-positioned against the composer row
-      // (container-type:inline-size establishes the containing block), sitting
-      // flush to the LEFT of the native primary send button. Style mirrors the
-      // native .primary: 34px blue circle, white icon, translateY(-2px).
-      // right offset = row padding-right(8) + primary width(34) + gap(6) = 48px.
-      '[data-enkeep-send-mode]{position:absolute;right:48px;bottom:6px;z-index:2;',
-      'width:34px;height:34px;padding:0;border:none;border-radius:999px;',
-      'display:grid;place-items:center;cursor:pointer;transform:translateY(-2px);',
-      'background:var(--dsw-alias-button-info-fill);color:#fff;}',
-      // When the native stop button appears (running + continuable subagent),
-      // shift one more slot left (stop width 34 + gap 12) to avoid overlapping it.
-      '[data-enkeep-send-mode][data-enkeep-send-shift="1"]{right:94px;}',
-      // Give the model selector room so the floating button never covers it.
-      // Only applies while our button exists (:has); otherwise leave native layout alone.
-      // Target the ModelSelect root (the slot wrapper is display:contents) so we
-      // don't change the wrapper's box type. 46px = button 34 + gap 12; shift=1 needs 92px.
-      '[data-composer-card]:has([data-enkeep-send-mode]) [data-slot="conversation.input.model"] > *{margin-right:46px!important;}',
-      '[data-composer-card]:has([data-enkeep-send-mode][data-enkeep-send-shift="1"]) [data-slot="conversation.input.model"] > *{margin-right:92px!important;}',
-      '[data-enkeep-send-mode]:hover:not(:disabled){background:var(--dsw-alias-button-info-hover);}',
-      '[data-enkeep-send-mode]:disabled{opacity:.4;cursor:default;}',
-      '[data-enkeep-send-mode]:focus-visible{outline:2px solid var(--dsw-alias-border-l3);outline-offset:-2px;}',
       // Composer card corner: the native card is --dsw-radius-panel (28px), which is
       // very round. Soften it to --dsw-radius-lg (16px) to match the small-radius
       // language of our chips. Use the stable data-composer-card hook (no hash) and
@@ -838,6 +800,9 @@ window.__ModuleLoader__.load({
     // same priority throws and kills the subagent entry at boot. No width vars.
     const HEADER_STYLE_ID = 'enkeep-header'
     const HDR_CRUMB = 'span:has(+ [data-slot="conversation.session.header.lineage"])'
+    // The 0.3 view-tab strip carries the stable `data-conversation-tabs` hook
+    // (role="tablist" is kept as a fallback for embedded/older layouts).
+    const HDR_TABS = '[data-conversation-tabs], [role="tablist"]'
     const HEADER_CSS = [
       // Enlarge the native current crumb while keeping its native colour/weight.
       // The native crumb has max-width:220px + text-overflow:ellipsis, which
@@ -872,14 +837,49 @@ window.__ModuleLoader__.load({
     // (no hash classes, no bare globals). Vars carry fallbacks so a failed
     // measurement still leaves a sane single-row layout instead of a broken one.
     const COMPACT_HEADER_STYLE_ID = 'enkeep-header-compact'
-    const HDR_CONTAINER = 'header:has([data-slot="conversation.session.header.lineage"])'
+    // 主锚点仍是 lineage 座位（0.3 的 renderer 对 fallback 也包 data-slot 锚点，
+    // 实测仍渲染）；再并上一条 0.3 稳定钩子路径，供 lineage 缺席（空白会话被
+    // 排除在外）时仍然命中：只有同时存在 leading 锚点与 tabs 条才算会话 header。
+    // 必须用 `:is()` 包成一个复合选择器。直接写逗号列表会让后面拼接的后代
+    // 选择器只作用于**最后一项**：`'a, b' + ' [data-x]'` 会变成
+    // `a, b [data-x]`，于是 `a`（即 header 本身）吃到了本该只给 tabs 的
+    // `position:absolute;left:var(--enkeep-tabs-left)`，实测把官方 header 整体
+    // 推到 x=820（=280+370）、宽 1150、高 48，tabs 落到第二行 y=74。
+    const HDR_CONTAINER = ':is(header:has([data-slot="conversation.session.header.lineage"]),'
+      + ' header:has([data-conversation-header-leading]):has([data-conversation-tabs]))'
+    // 单行化走**正常文档流**：把官方两行 grid 改成单行 flex，再把 titleRow /
+    // titleCluster / tabs 行三层面板层压平（display:contents），让标题、视图
+    // tabs、动作组、右侧工具条成为同一行的四个 flex 项，用 order 排出
+    // 「标题 → 对话/轨迹 → 动作组 …… 工具条」。
+    //
+    // 不再用「绝对定位 + 运行时测量的 --enkeep-tabs-left」：0.3 的 tab 行宽度
+    // 直接决定**渲染几枚 tab**——原生 ConversationRoot 对 tabs 行装了
+    // ResizeObserver：`visibleViewLimit = max(1, floor((inlineSize - 48) / 120))`
+    // （每个 tab 按 120px 估），再 `preferred.slice(0, limit)`。所以行宽 < 288px
+    // 时「轨迹」会被截掉（实测 144px / 200px 只剩「对话」，26px 时整条塌掉）。
+    // 因此给 tabs 行一个固定 300px 的 border-box（≥288，保证两枚），再用 -216px
+    // 的右外边距把它在**布局上**收回 84px（两枚 tab 的实际宽度）——否则
+    // 300px 的占位会把「标准模式」动作组挤到最右边（实测 x=1420→1440）。
     const COMPACT_HEADER_CSS = [
-      HDR_CONTAINER + '{',
-      'position:relative;height:48px;min-height:48px;}',
-      HDR_CONTAINER + ' [role="tablist"]{',
-      'position:absolute;top:12px;left:var(--enkeep-tabs-left, 227px);z-index:5;}',
-      HDR_CONTAINER + ' [class*="headerActions"]{',
-      'margin-left:var(--enkeep-tabs-shift, 122px);}',
+      HDR_CONTAINER + '{display:flex;align-items:center;height:48px;min-height:48px;}',
+      // 只压平 titleRow / titleCluster 两层面板，**不要**对 tabs 行用
+      // `display:contents`：行没有盒子时上面那个观察器测到 0 宽，「轨迹」直接
+      // 消失（实测只剩「对话」）。
+      HDR_CONTAINER + ' [class*="wSkVaW_titleRow"],',
+      HDR_CONTAINER + ' [class*="wSkVaW_titleCluster"]{display:contents;}',
+      HDR_CONTAINER + ' [class*="wSkVaW_crumbs"]{order:1;min-width:0;flex:0 1 auto;}',
+      HDR_CONTAINER + ' [class*="wSkVaW_tabs"]{order:2;flex:0 0 300px;width:300px;',
+      'margin-right:-216px;min-width:0;display:flex;}',
+      HDR_CONTAINER + ' [data-conversation-tabs]{flex:0 0 auto;}',
+      // 动作组（「标准模式」）紧跟 tabs 之后：负边距已把 tabs 行的占位收回 84px。
+      // margin-left:28px → 与「轨迹」实测留 20px 间距，不再挤在一起。
+      HDR_CONTAINER + ' [class*="headerActions"]{order:3;margin-left:28px;flex:0 0 auto;}',
+      // 工具条留在最右：剩余空间由 utilities 的 auto 外边距吸收，而不是由 tabs 行。
+      HDR_CONTAINER + ' [class*="headerUtilities"]{order:4;margin-left:auto;flex:0 0 auto;}',
+      // headerCorner（右侧边栏开关）是 0.3 titleRow 的最后一个子项；压平 titleRow
+      // 后它变成 header 的 flex 项且默认 order:0，实测被甩到最左边压在标题上
+      // （x=308）。显式排到工具条之后才回到原生位置（实测 x=1560）。
+      HDR_CONTAINER + ' [class*="wSkVaW_headerCorner"]{order:5;flex:0 0 auto;}',
     ].join('\n')
 
     function installCompactHeaderStyle() {
@@ -890,6 +890,31 @@ window.__ModuleLoader__.load({
       style.dataset.plugin = 'dsh-enkeep'
       style.dataset.pluginCss = COMPACT_HEADER_STYLE_ID
       style.textContent = COMPACT_HEADER_CSS
+      document.head.appendChild(style)
+      return () => style.remove()
+    }
+
+    // 老版 enkeep-assistant-task-stats 的样式，恢复以支持 header 常驻活动 chip。
+    const TASKSTATS_STYLE_ID = 'enkeep-task-stats'
+    const TASKSTATS_CSS = [
+      '[data-enkeep-taskstats]{display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;',
+      'height:24px;box-sizing:border-box;padding:0 8px;border-radius:12px;',
+      'background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));',
+      'color:var(--dsw-alias-label-secondary);font-size:12px;line-height:24px;',
+      'white-space:nowrap;max-width:100%;overflow:hidden;}',
+      '[data-enkeep-taskstats-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-taskstats-dot]{width:6px;height:6px;border-radius:50%;',
+      'background:var(--dsw-alias-state-success-primary,#3fb950);flex:none;margin-right:5px;}',
+    ].join('\n')
+
+    function installTaskStatsStyle() {
+      if (typeof document === 'undefined') return () => {}
+      const existing = document.querySelector(`style[data-plugin-css="${TASKSTATS_STYLE_ID}"]`)
+      if (existing) return () => {}
+      const style = document.createElement('style')
+      style.dataset.plugin = 'dsh-enkeep'
+      style.dataset.pluginCss = TASKSTATS_STYLE_ID
+      style.textContent = TASKSTATS_CSS
       document.head.appendChild(style)
       return () => style.remove()
     }
@@ -908,7 +933,12 @@ window.__ModuleLoader__.load({
     // Gate: only relocate while the row fits left of the right band. When the
     // chat column is too narrow (right sidebar open on a small window) the row
     // stays in the composer instead of hanging off the viewport's left edge.
-    const STATS_DOCK_ON = 'html[data-enkeep-surface][data-enkeep-stats-dock="on"]'
+    // 统计行属于**会话区**，两个侧栏模式下都必须钉在 header 上，所以门控里不能
+    // 带 `data-enkeep-surface`：那个属性只在 enkeep 模式存在，带上它会让 official
+    // 模式下统计行掉回输入框下方、输入框高度从 142 变回 168——切换侧栏时右侧整块
+    // 跳一下。`data-enkeep-stats-dock` 由 startStatsDockMeasure 在测到可用 header
+    // 带时才置 on，测量失败会自动摘掉，回落行为不变。
+    const STATS_DOCK_ON = 'html[data-enkeep-stats-dock="on"]'
     const STATS_DOCK_CSS = [
       // The header paints above the relocated row (so a growing title covers
       // it) but must not swallow its clicks: make the header's own boxes
@@ -927,6 +957,13 @@ window.__ModuleLoader__.load({
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerActions"],',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerUtilities"],',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerCorner"]{pointer-events:auto;}',
+      // 0.3 的 composerSeat 带 `will-change:transform`，这会把它变成
+      // `position:fixed` 的包含块：实测 top:17.5px 被渲染成 y=876（=seat.top 858
+      // + 17.5），统计行根本没进 header 带。关掉这条提示，fixed 才回到相对视口
+      // 定位。只在统计行搬运开启时生效，官方 composer 在别的状态下不受影响。
+      // 必须带 !important：官方规则 `.wSkVaW_root[data-phase="active"] :where(...) .wSkVaW_composerSeat`
+      // 特异性 (0,3,0) 高于本条 (0,2,1)，实测不带时 will-change 仍是 transform。
+      STATS_DOCK_ON + ' [class*="wSkVaW_composerSeat"]{will-change:auto!important;}',
       STATS_DOCK_ON + ' [class*="uV2eYG_dock"]{',
       'position:fixed;',
       'top:var(--enkeep-stats-top, 16px);',
@@ -1356,15 +1393,15 @@ window.__ModuleLoader__.load({
 
     // --- Activity selection (pure) -------------------------------------------
     // 三类命中任一即入选：N 小时内更新 / 运行中 / 未读完成(completionUnread)。
-    // 排除 blank、subagent 子行、归档会话。返回按 id 字典序排列的有限列表（顺序恒定）。
+    // 排除 blank、subagent 子行、归档会话。返回按最后活动时间排序的有限列表。
     // 普通会话列表最多显示的条数：默认 20，可被设置页 activityItemLimit 覆盖。
     // 置顶会话不计入这个名额（置顶全部显示，普通区单独截 N）。
-    // 筛选/排序逻辑：活动时间窗入选 + 按 id 字典序（静态） + 置顶优先。
+    // 筛选/排序逻辑：活动时间窗入选 + 最后活动时间倒序 + 置顶优先。
     const DEFAULT_ITEM_LIMIT = 20
     const clampItemLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_ITEM_LIMIT
-    // 外派子树每条父对话的显示上限默认 10（与上方会话数互不影响）。
-    const DEFAULT_DISPATCH_LIMIT = 10
-    const clampDispatchLimit = (n) => Number.isFinite(n) ? Math.max(1, Math.min(200, Math.trunc(n))) : DEFAULT_DISPATCH_LIMIT
+    // 旧助手插件的 worker 会话不进上区列表；保留前缀过滤以隐藏历史数据。
+    const LEGACY_WORKER_PREFIX = 'da-worker-'
+    const isLegacyWorkerId = (id) => typeof id === 'string' && id.startsWith(LEGACY_WORKER_PREFIX)
     function dirName(cwd) {
       if (!cwd) return ''
       const parts = String(cwd).replace(/[\\/]+$/, '').split(/[\\/]/)
@@ -1377,29 +1414,7 @@ window.__ModuleLoader__.load({
       const title = row && row.title && row.title.trim()
       return title ? (dir ? dir + ': ' + title : title) : (dir || (row && row.displayTitle) || id)
     }
-    // 外派子树专用显示名：dsh-assistant 给 worker 会话生成的
-    // title 固定带 "任务 " 前缀（index.js:740），sessionLabel 又拼了 "目录名: "，
-    // 侧栏空间窄、前缀无意义，只保留任务描述正文。没有该前缀的历史/改名会话
-    // 原样显示；title 为空时回退 sessionLabel（保留目录名/displayTitle/id）。
-    // 仅作用于显示文本，不改底层 session title、不影响上区 sessionLabel。
-    function dispatchLabel(row, id) {
-      const title = (row && row.title && row.title.trim()) || ''
-      return title.replace(/^\s*任务\s+/, '') || title || sessionLabel(row, id)
-    }
-    // 外派（assistant worker）会话识别。必须与 dsh-assistant 的约定保持一致：
-    // 主判据是会话 id 前缀 da-worker-（同步、冷启动可用）；预设为辅助判据，
-    // 防御 id 规则变化。字段缺失时用可选链安全降级为"仅前缀"。
-    // 注意：这里只判"是否外派会话"；当前/置顶例外在 selectActivity 内处理。
-    function isAssistantWorkerSession(id, row) {
-      if (!id) return false
-      if (id.startsWith('da-worker-')) return true
-      const preset = row && row.projectionValues && row.projectionValues.agentPreset
-      return preset === 'dsh-assistant-worker'
-    }
-    // `pinnedList` 是**有序**的置顶数组：[0] = 最近置顶，末尾 = 最早置顶。
-    // 顺序即用户手动置顶的先后意图（togglePin 每次把新置顶插到最前），
-    // 因此置顶区按这个索引排序；普通区仍按 id 字典序（见下方 byIdOrder）。
-    function selectActivity(sessions, statuses, archivedIds, hours, now, pinnedList, itemLimit, activeDerived) {
+    function selectActivity(sessions, statuses, archivedIds, hours, now, pinnedList, itemLimit) {
       const byId = (sessions && sessions.byId) || {}
       const ids = (sessions && sessions.ids) || []
       const archived = archivedIds || new Set()
@@ -1411,11 +1426,13 @@ window.__ModuleLoader__.load({
       // 当前对话：与工作区侧栏高亮同一数据源——mainView 保留引用数 > 0。
       let current = undefined
       for (const id of ids) {
+        if (isLegacyWorkerId(id)) continue
         const row = byId[id]
         if (row && ((row.retainedBy && row.retainedBy.mainView) || 0) > 0) { current = id; break }
       }
       const out = []
       for (const id of ids) {
+        if (isLegacyWorkerId(id)) continue
         const row = byId[id]
         if (!row || row.blank) continue
         if (row.origin === 'subagent') continue
@@ -1426,83 +1443,47 @@ window.__ModuleLoader__.load({
         // 等待用户交互（审批/提问/计划审查）是独立于 running 的官方状态：
         // 此时会话语义上已暂停，但 running 可能仍为 true。漏读它会误画绿脉冲。
         const awaiting = !!(st && st.pendingInteraction !== undefined)
-        // 活跃派生任务：主会话自身可能已停（running=false），但仍有 worker 在跑。
-        // 数据源是 dsh-assistant 的只读 ?all=1 映射；只认 active/waiting > 0。
-        const d = (activeDerived && activeDerived[id]) || null
-        const hasActiveDerived = !!(d && ((d.active > 0) || (d.waiting > 0)))
         const recent = (now - (row.updatedAt || 0)) <= winMs
         const isPinned = pinned.has(id)
         // 归档/subagent/blank 已在上面剔除（归档优先：即使置顶也不显示）。
-        // 置顶会话锁定常显；等待互动、有活跃派生的会话即使超时也保留——都需要用户注意。
-        if (!running && !unread && !recent && !isPinned && !awaiting && !hasActiveDerived) continue
-        // state 决定圆点：等待互动 > 运行中 > 完成未看 > 有活跃派生 > 完成已看(未超时)。
-        // 只把原本会是 idle 的行提升为 ongoing；awaiting/ongoing/unread 一律不被覆盖。
-        // current 是叠加维度（当前通常也是运行中），单独标记。
-        const state = awaiting ? 'awaiting' : (running ? 'ongoing' : (unread ? 'unread' : (hasActiveDerived ? 'ongoing' : 'idle')))
+        // 置顶会话锁定常显；等待互动的会话即使超时也保留——需要用户注意。
+        if (!running && !unread && !recent && !isPinned && !awaiting) continue
+        // state 决定圆点：等待互动 > 运行中 > 完成未看 > 完成已看(未超时)。
+        const state = awaiting ? 'awaiting' : (running ? 'ongoing' : (unread ? 'unread' : 'idle'))
         // rawTitle is the actual session title (no directory prefix) — used by the
         // rename dialog so editing never bakes "dir: " into the stored title.
         const rawTitle = (row.title && row.title.trim()) || row.displayTitle || id
-        // 外派会话只在助手对话行的子树里展示，不进上区对话列表——
-        // 上区是纯助手/普通对话，避免点外派后上区多出一条、或误把它当主对话。
-        // current 沿用上面按 retainedBy.mainView 推出的值，不引入新的全局状态。
-        const isCurrent = id === current
-        const isWorker = isAssistantWorkerSession(id, row)
-        const dispatch = isWorker && !isPinned && !isCurrent
-        // 行名后只显示一个活动数：助手模式=外派活跃派生数；其他模式=运行中的直接子智能体数（只一层）。
+        // 行名后只显示一个活动数：运行中的直接子智能体数（只一层）。
         // 子智能体判定与 dsh-client-ui-subagent 同构：statuses.running ?? byId.running，不递归孙级。
-        const isAssistantRow = !!(row.projectionValues && row.projectionValues.agentPreset === 'dsh-assistant-main')
-        let activityCount, countKind
-        if (isAssistantRow) {
-          activityCount = d ? d.active : 0
-          countKind = 'dispatch'
-        } else {
-          const proj = (sessions && sessions.projectionsBySession && sessions.projectionsBySession[id]) || null
-          const catalog = (proj && proj.values && proj.values.subagentCatalog) || []
-          let n = 0
-          for (const entry of catalog) {
-            if (!entry) continue
-            const st2 = statuses && statuses.get ? statuses.get(entry.id) : undefined
-            const childRunning = (st2 && st2.running !== undefined) ? st2.running : !!(byId[entry.id] && byId[entry.id].running)
-            if (childRunning === true) n++
-          }
-          activityCount = n
-          countKind = 'subagents'
+        const proj = (sessions && sessions.projectionsBySession && sessions.projectionsBySession[id]) || null
+        const catalog = (proj && proj.values && proj.values.subagentCatalog) || []
+        let activityCount = 0
+        for (const entry of catalog) {
+          if (!entry) continue
+          const st2 = statuses && statuses.get ? statuses.get(entry.id) : undefined
+          const childRunning = (st2 && st2.running !== undefined) ? st2.running : !!(byId[entry.id] && byId[entry.id].running)
+          if (childRunning === true) activityCount++
         }
         // 置顶顺序索引：[0] 最上。非置顶为 Infinity（只用于置顶区排序，普通区不读）。
         const rank = isPinned ? pinnedRank.get(id) : undefined
-        out.push({ id, state, awaiting, current: isCurrent, pinned: isPinned, pinnedRank: rank === undefined ? Infinity : rank, dispatch, isWorker, activeDerived: hasActiveDerived, derivedCounts: d, activityCount, countKind, label: sessionLabel(row, id), rawTitle, updatedAt: row.updatedAt || 0 })
+        out.push({ id, state, awaiting, current: id === current, pinned: isPinned, pinnedRank: rank === undefined ? Infinity : rank, activityCount, label: sessionLabel(row, id), rawTitle, updatedAt: row.updatedAt || 0 })
       }
       // 排序分两段：置顶区在前，普通区在后。
       //  - 置顶区按用户置顶顺序（pinnedList 索引，最近置顶在最上）——
       //    这是手动排序意图，只在用户点置顶时变，不随 updatedAt 自动变。
       //  - 普通区按最后活动时间倒序（最近活动在最上），再取前 limit 条：
       //    「选人」和「展示」用同一个键，所以刚建/刚聊过的会话一定排在最上。
-      //    曾经有过「选人按 updatedAt、展示按静态 id」的版本（为了消除自动重排），
-      //    但 id 是 session-<随机 UUID>、不编码时间，结果新会话被丢进随机位置、
-      //    常常落到列表底部（用户反馈为缺陷），故改回时间序。
-      // current / activeDerived 只作高亮/徽标/状态显示，不参与排序。
       const byIdOrder = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
       const byPinnedOrder = (a, b) => (a.pinnedRank - b.pinnedRank) || byIdOrder(a, b)
       const byUpdatedAtDesc = (a, b) => (b.updatedAt - a.updatedAt) || byIdOrder(a, b)
-      // per-Tab 截断：先按 dispatch 分成两组，每组各自
-      // "置顶优先 + 置顶序/时间序"，再对普通区截 N —— 每组 = 置顶数 + N。
-      // 置顶会话不再占用普通名额：旧的"置顶也计入 N"会把活跃会话挤出列表
-      // （置顶 10 个时第 3 位的活跃会话被截断），这正是要修的缺陷。
       const limit = clampItemLimit(itemLimit)
       const take = (rows) => {
         const pinnedRows = rows.filter((r) => r.pinned).sort(byPinnedOrder)
-        // 非置顶区：按最后活动倒序取前 limit 条，顺序即展示顺序（不再二次排序）。
         const normalRows = rows.filter((r) => !r.pinned).sort(byUpdatedAtDesc).slice(0, limit)
         return pinnedRows.concat(normalRows)
       }
       return {
-        // 上区只留非外派会话。置顶的外派会话例外放行：dispatch 组要求
-        // `isWorker && !isPinned`，若这里也按 !isWorker 剔除，置顶的 da-worker
-        // 会从上下两区同时消失（既不在上区，也不算 dispatch）。
-        conversations: take(out.filter((r) => !r.isWorker || r.pinned)),
-        dispatch: take(out.filter((r) => r.dispatch)),
-        // Derived current (retainedBy.mainView > 0) is published for the lower
-        // panel's selection reconciliation; the two groups above are untouched.
+        conversations: take(out),
         current,
       }
     }
@@ -1522,7 +1503,7 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 5, cy: 4, r: 1.6, fill: 'currentColor', stroke: 'none' }),
         h('circle', { cx: 11, cy: 8, r: 1.6, fill: 'currentColor', stroke: 'none' }),
         h('circle', { cx: 7, cy: 12, r: 1.6, fill: 'currentColor', stroke: 'none' }))
-      // Row action icons (rename / archive / pin / unpin) — same visual box.
+      // Row action icons (rename / archive / pin / unpin / copy) — same visual box.
       if (kind === 'rename') return h('svg', common,
         h('path', { d: 'M11.5 2.5l2 2L6 12l-2.5.5L4 10z' }), h('path', { d: 'M10 4l2 2' }))
       if (kind === 'archive') return h('svg', common,
@@ -1532,6 +1513,9 @@ window.__ModuleLoader__.load({
       if (kind === 'unpin') return h('svg', common,
         h('path', { d: 'M6 2h4l-1 4 2 2v1H5V8l2-2z' }), h('path', { d: 'M8 9v4' }),
         h('path', { d: 'M2.5 13.5l11-11', stroke: 'currentColor' }))
+      if (kind === 'copy') return h('svg', common,
+        h('rect', { x: 5.5, y: 5.5, width: 7.5, height: 7.5, rx: 1.2 }),
+        h('path', { d: 'M3.5 10.5V4.5a1 1 0 0 1 1-1h6' }))
       if (kind === 'delete') return h('svg', common,
         h('path', { d: 'M3.5 4.5h9' }), h('path', { d: 'M6 4.5V3h4v1.5' }),
         h('path', { d: 'M4.5 4.5l.6 8h5.8l.6-8' }), h('path', { d: 'M6.8 7v3.5M9.2 7v3.5' }))
@@ -1539,7 +1523,7 @@ window.__ModuleLoader__.load({
     }
 
     // 官方「新会话」按钮的图标：14×14、视框 16 的对话气泡 + 加号，描边 1.3。
-    // 直接沿用官方路径，保证两个新建入口与官方按钮是同一套图形语言。
+    // 直接沿用官方路径，保证标准新建入口与官方按钮是同一套图形语言。
     function NewSessionIcon() {
       return h('svg', {
         width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none',
@@ -1594,7 +1578,7 @@ window.__ModuleLoader__.load({
         const measure = () => {
           const crumb = document.querySelector(HDR_CRUMB)
           const header = crumb && crumb.closest('header')
-          const tabs = header && header.querySelector('[role="tablist"]')
+          const tabs = header && header.querySelector(HDR_TABS)
           const allTabs = tabs ? [...tabs.querySelectorAll('[role="tab"]')] : null
           // Ignore hidden tabs (e.g. trajectory when developer tools are off);
           // a display:none tab has a zero rect and would make the span negative.
@@ -1623,7 +1607,7 @@ window.__ModuleLoader__.load({
         const setup = () => {
           const crumb = document.querySelector(HDR_CRUMB)
           const header = crumb && crumb.closest('header')
-          const tabs = header && header.querySelector('[role="tablist"]')
+          const tabs = header && header.querySelector(HDR_TABS)
           if (!crumb || !header || !tabs) {
             if (tries++ < 60) raf = requestAnimationFrame(setup)
             return
@@ -1650,420 +1634,48 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    // --- Header task-stats chip (dsh-assistant derived tasks) ----------------
-    // Additive, read-only summary of the CURRENT session's derived tasks. Data
-    // comes from dsh-assistant's soft-mounted GET /dsh-assistant-tasks/stats
-    // behind a custom header. Soft constraint (plan decision 4b): the client
-    // only ever sends its own props.sessionId — never a target from config or
-    // UI; the route itself is public and unauthenticated.
-    const TASKSTATS_URL = '/dsh-assistant-tasks/stats'
-    const TASKSTATS_HEADER = 'x-dsh-assistant-stats'
-    const TASKSTATS_POLL_MS = 5000
-    const TASKSTATS_STYLE_ID = 'enkeep-task-stats'
-    const TASKSTATS_CSS = [
-      // Narrow-window hardening (A14): the chip may shrink below its text width
-      // instead of pushing crumbs out; the label ellipsizes on ONE line so the
-      // 24px height / no-wrap predicate still holds. title= keeps full text.
-      '[data-enkeep-taskstats]{display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;',
-      'height:24px;box-sizing:border-box;padding:0 8px;border-radius:12px;',
-      'background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));',
-      'color:var(--dsw-alias-label-secondary);font-size:12px;line-height:24px;',
-      'white-space:nowrap;max-width:100%;overflow:hidden;}',
-      '[data-enkeep-taskstats-label]{min-width:0;overflow:hidden;text-overflow:ellipsis;',
-      'white-space:nowrap;}',
-      '[data-enkeep-taskstats-dot]{width:6px;height:6px;border-radius:50%;',
-      'background:#3fb950;flex:none;margin-right:5px;}',
-    ].join('\n')
-
-    function installTaskStatsStyle() {
-      if (typeof document === 'undefined') return () => {}
-      const existing = document.querySelector(`style[data-plugin-css="${TASKSTATS_STYLE_ID}"]`)
-      if (existing) return () => {}
-      const style = document.createElement('style')
-      style.dataset.plugin = 'dsh-enkeep'
-      style.dataset.pluginCss = TASKSTATS_STYLE_ID
-      style.textContent = TASKSTATS_CSS
-      document.head.appendChild(style)
-      return () => style.remove()
-    }
-
-    // Factory-scope store: single-flight (one request in flight at a time),
-    // seq guard (stale responses never overwrite a newer value), AbortController
-    // for unmount/hide. These are shared by all mounted chips on purpose.
-    const taskStatsSeq = { n: 0 }
-    const taskStatsInFlight = { ctrl: null }
-    const EMPTY_TASK_STATS = { active: 0, waiting: 0, ended24h: 0, hasStats: false }
-
-    async function fetchTaskStats(sessionId, signal) {
-      try {
-        const q = sessionId ? ('?sessionId=' + encodeURIComponent(sessionId)) : ''
-        const res = await fetch(TASKSTATS_URL + q, {
-          headers: { [TASKSTATS_HEADER]: '1' },
-          cache: 'no-store',   // 5s polling: never let an HTTP cache freeze the counts
-          signal,
-        })
-        if (!res || !res.ok) return EMPTY_TASK_STATS
-        const data = await res.json()
-        if (!data || typeof data !== 'object') return EMPTY_TASK_STATS
-        const n = (v) => Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0
-        const active = n(data.active), waiting = n(data.waiting), ended24h = n(data.ended24h)
-        return { active, waiting, ended24h, hasStats: active > 0 || waiting > 0 || ended24h > 0 }
-      } catch (e) {
-        // AbortError (hide/unmount) and fetch failure / 404 both degrade to hidden.
-        // No error logging: assistant being absent is a supported state (A15).
-        return EMPTY_TASK_STATS
-      }
-    }
-
-    function AssistantTaskStats({ sessionId }) {
-      const [stats, setStats] = React.useState(EMPTY_TASK_STATS)
+    // SessionActivityStats — 常驻在 header「标准模式」之后的当前会话活动计数。
+    // 老版读已废弃的 /dsh-assistant-tasks/stats；0.3 统一到官方
+    // sessionPanelActivities.observe(sessionId)（子智能体 + 后台任务 + 待决更新）。
+    // 只订阅、不注册活动；无活动时返回 null，不画灰色 0。
+    function SessionActivityStats({ service, sessionId }) {
+      const [items, setItems] = React.useState(null)
       React.useEffect(() => {
-        if (typeof document === 'undefined' || typeof fetch !== 'function') return () => {}
-        let disposed = false
-        let timer = null
-        let ownCtrl = null
-
-        const tick = async () => {
-          if (disposed || taskStatsInFlight.ctrl) return  // single flight
-          const seq = ++taskStatsSeq.n
-          const ctrl = new AbortController()
-          taskStatsInFlight.ctrl = ctrl
-          ownCtrl = ctrl
-          const data = await fetchTaskStats(sessionId, ctrl.signal)
-          if (taskStatsInFlight.ctrl === ctrl) taskStatsInFlight.ctrl = null
-          if (!disposed && seq === taskStatsSeq.n) setStats(data)  // seqRef guard
+        if (!service || typeof service.observe !== 'function' || sessionId === void 0) return undefined
+        let live = true
+        let snap
+        try { snap = service.observe(sessionId) } catch (e) { return undefined }
+        if (!snap || typeof snap.getSnapshot !== 'function' || typeof snap.subscribe !== 'function') return undefined
+        const read = () => {
+          if (!live) return
+          try {
+            const next = snap.getSnapshot()
+            setItems(Array.isArray(next) ? next : [])
+          } catch (e) { /* 快照暂不可用时静默等待下一次通知 */ }
         }
-
-        const onVisible = () => {
-          if (typeof document === 'undefined') return
-          if (document.hidden) {
-            if (timer) { clearInterval(timer); timer = null }
-            if (ownCtrl) { ownCtrl.abort(); ownCtrl = null }
-          } else {
-            tick()  // refresh immediately when the page becomes visible
-            if (!timer) timer = setInterval(tick, TASKSTATS_POLL_MS)
-          }
+        read()
+        const off = snap.subscribe(() => read())
+        return () => { live = false; if (typeof off === 'function') off() }
+      }, [service, sessionId])
+      if (!Array.isArray(items) || !items.length) return null
+      let active = 0
+      let settled = 0
+      const now = Date.now()
+      for (const it of items) {
+        if (!it) continue
+        const st = it.status
+        if (st === 'running' || st === 'attention' || st === 'waiting') {
+          active++
+        } else if (st === 'done' || st === 'failed' || st === 'canceled') {
+          const t = typeof it.time === 'number' ? it.time : 0
+          if (!t || now - t <= 86400000) settled++ // 老版口径：近 24h 终态
         }
-
-        tick()  // first fetch on mount
-        if (!document.hidden && !timer) timer = setInterval(tick, TASKSTATS_POLL_MS)
-        document.addEventListener('visibilitychange', onVisible)
-        return () => {
-          disposed = true
-          if (timer) { clearInterval(timer); timer = null }
-          if (ownCtrl) { ownCtrl.abort(); ownCtrl = null }
-          document.removeEventListener('visibilitychange', onVisible)
-        }
-      }, [sessionId])
-
-      // Decision 4c: hide only when ALL three counts are 0 (no grey "0").
-      if (!stats.hasStats) return null
-      const label = '派生任务 活跃' + stats.active + ' · 待决' + stats.waiting + ' · 近24h终态' + stats.ended24h
-      return h('span', {
-        'data-enkeep-taskstats': true,
-        title: label,   // full text stays available when the label ellipsizes
-      },
-        stats.active > 0 ? h('span', { 'data-enkeep-taskstats-dot': true }) : null,
+      }
+      if (active === 0 && settled === 0) return null
+      const label = '活动 ' + active + ' · 近24h结束 ' + settled
+      return h('span', { 'data-enkeep-taskstats': true, title: label },
+        active > 0 ? h('span', { 'data-enkeep-taskstats-dot': true }) : null,
         h('span', { 'data-enkeep-taskstats-label': true }, label))
-    }
-
-    // --- Active-derived sessions store (read-only ?all=1 stats) ---------------
-    // One factory-scope singleton shared by every ActivityList: a single 5s poll
-    // fetches per-source-session ACTIVE derived-task counts, so an assistant row
-    // whose own agent stopped can still show as ongoing while its workers run.
-    // Same single-flight / seq / abort / visibility discipline as AssistantTaskStats.
-    const DERIVED_ALL_URL = '/dsh-assistant-tasks/stats?all=1'
-    const derivedAllSeq = { n: 0 }
-    const derivedAllInFlight = { ctrl: null }
-    const EMPTY_DERIVED = { sessions: {} }
-
-    function createDerivedActivityStore() {
-      let state = EMPTY_DERIVED
-      const listeners = new Set()
-      const getSnapshot = () => state
-      const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
-      const commit = (next) => { state = next; for (const fn of listeners) fn() }
-
-      async function fetchAll(signal) {
-        try {
-          const res = await fetch(DERIVED_ALL_URL, {
-            headers: { [TASKSTATS_HEADER]: '1' }, cache: 'no-store', signal,
-          })
-          if (!res || !res.ok) return EMPTY_DERIVED
-          const data = await res.json()
-          if (!data || data.ok !== true || !data.sessions || typeof data.sessions !== 'object' || Array.isArray(data.sessions)) return EMPTY_DERIVED
-          const sessions = {}
-          for (const sid of Object.keys(data.sessions)) {
-            const row = data.sessions[sid]
-            if (!row || typeof row !== 'object') continue
-            const active = Number.isFinite(row.active) ? Math.max(0, Math.trunc(row.active)) : 0
-            const waiting = Number.isFinite(row.waiting) ? Math.max(0, Math.trunc(row.waiting)) : 0
-            if (active > 0 || waiting > 0) sessions[sid] = { active, waiting }
-          }
-          return { sessions }
-        } catch (e) {
-          // Abort / 404 / assistant absent → no highlight (supported state).
-          return EMPTY_DERIVED
-        }
-      }
-
-      let started = false
-      const start = () => {
-        if (started || typeof document === 'undefined' || typeof fetch !== 'function') return () => {}
-        started = true
-        let timer = null
-        let ownCtrl = null
-        let disposed = false
-        const tick = async () => {
-          if (disposed || derivedAllInFlight.ctrl) return  // single flight
-          const seq = ++derivedAllSeq.n
-          const ctrl = new AbortController()
-          derivedAllInFlight.ctrl = ctrl
-          ownCtrl = ctrl
-          const data = await fetchAll(ctrl.signal)
-          if (derivedAllInFlight.ctrl === ctrl) derivedAllInFlight.ctrl = null
-          if (!disposed && seq === derivedAllSeq.n) commit(data)
-        }
-        const onVisible = () => {
-          if (document.hidden) {
-            if (timer) { clearInterval(timer); timer = null }
-            if (ownCtrl) { ownCtrl.abort(); ownCtrl = null }
-          } else {
-            tick()
-            if (!timer) timer = setInterval(tick, TASKSTATS_POLL_MS)
-          }
-        }
-        tick()  // first fetch on mount
-        if (!document.hidden && !timer) timer = setInterval(tick, TASKSTATS_POLL_MS)
-        document.addEventListener('visibilitychange', onVisible)
-        return () => {
-          disposed = true
-          if (timer) { clearInterval(timer); timer = null }
-          if (ownCtrl) { ownCtrl.abort(); ownCtrl = null }
-          document.removeEventListener('visibilitychange', onVisible)
-          started = false
-        }
-      }
-      return { subscribe, getSnapshot, start }
-    }
-
-    // --- Worker subtree: read-only sessions bridge ---------------------------
-    // Data comes from dsh-assistant's soft-mounted GET /dsh-assistant-tasks/sessions
-    // behind a custom header. The fetch helper is shared; single-flight / seq /
-    // abort live per WorkerSubtree instance (see below) because the subtree is
-    // mounted under a conversation row, not in one fixed panel.
-    const DISPATCH_SESSIONS_URL = '/dsh-assistant-tasks/sessions'
-    const DISPATCH_SESSIONS_HEADER = 'x-dsh-assistant-sessions'
-
-    async function fetchDispatchSessions(selectedId, signal) {
-      try {
-        const res = await fetch(DISPATCH_SESSIONS_URL + '?sessionId=' + encodeURIComponent(selectedId), {
-          headers: { [DISPATCH_SESSIONS_HEADER]: '1' },
-          cache: 'no-store',
-          signal,
-        })
-        // 404 means dsh-assistant is not mounted: this conversation really has no
-        // dispatch, which is not a failure worth surfacing as an error.
-        if (res && res.status === 404) return { ids: [], failed: false }
-        if (!res || !res.ok) return { ids: [], failed: true }
-        const data = await res.json()
-        if (!data || data.ok !== true || !Array.isArray(data.workerSessionIds)) {
-          return { ids: [], failed: true }
-        }
-        return {
-          ids: data.workerSessionIds.filter((id) => typeof id === 'string' && id.length > 0),
-          failed: false,
-        }
-      } catch (e) {
-        // An abort is us replacing the request, not a failure; anything else is.
-        if ((e && e.name === 'AbortError') || (signal && signal.aborted)) return { ids: [], failed: false }
-        return { ids: [], failed: true }
-      }
-    }
-
-    // Inline worker subtree: rendered directly under the assistant conversation
-    // row that is currently selected, so derived (dispatched) sessions appear as
-    // a tree under their parent instead of in a detached panel at the bottom.
-    // Data comes from dsh-assistant's soft-mounted
-    // GET /dsh-assistant-tasks/sessions behind a custom header. Single-flight is
-    // per instance via local refs — a shared module-level controller would make
-    // two subtrees abort each other.
-    function WorkerSubtree({ parentId, sessions, statuses, archivedIds, dispatchLimit,
-      activeWorkerId, onOpenWorker }) {
-      // Issue ④: sessions/statuses snapshots are subscribed ONCE in ActivityList
-      // and passed down. A child re-renders together with its parent, so the
-      // cross-render result is identical without two extra (s)=>s subscriptions.
-      const [workerIds, setWorkerIds] = React.useState([])
-      const [failed, setFailed] = React.useState(false)
-      // `loaded` distinguishes "first paint, nothing fetched yet" from "fetched,
-      // genuinely empty" — without it the empty state flashes on every mount.
-      const [loaded, setLoaded] = React.useState(false)
-      const [fetchNonce, setFetchNonce] = React.useState(0)
-      const seqRef = React.useRef(0)
-      const ctrlRef = React.useRef(null)
-
-      // A new parent must not inherit the previous parent's rows or error state.
-      React.useEffect(() => {
-        setLoaded(false)
-        setFailed(false)
-      }, [parentId])
-
-      React.useEffect(() => {
-        if (!parentId) { setWorkerIds([]); setLoaded(true); return () => {} }
-        let disposed = false
-        const seq = ++seqRef.current
-        if (ctrlRef.current) { try { ctrlRef.current.abort() } catch {} }
-        const ctrl = new AbortController()
-        ctrlRef.current = ctrl
-        ;(async () => {
-          const data = await fetchDispatchSessions(parentId, ctrl.signal)
-          if (ctrlRef.current === ctrl) ctrlRef.current = null
-          // Two gates: alive + newest seq (a newer fetch for another parent wins).
-          if (disposed || seq !== seqRef.current) return
-          setWorkerIds(data.ids)
-          setFailed(data.failed)
-          setLoaded(true)
-        })()
-        return () => {
-          disposed = true
-          try { ctrl.abort() } catch {}
-          if (ctrlRef.current === ctrl) ctrlRef.current = null
-        }
-      }, [parentId, fetchNonce])
-
-      // Background worker creation/termination: visible-only 5s polling with NO
-      // initial tick (the fetch effect above already runs on mount). The tick
-      // only bumps the nonce; that effect owns single-flight / seq / abort.
-      React.useEffect(() => {
-        if (typeof document === 'undefined') return () => {}
-        let timer = null
-        const tick = () => setFetchNonce((n) => n + 1)
-        const onVisible = () => {
-          if (document.hidden) {
-            if (timer) { clearInterval(timer); timer = null }
-          } else {
-            tick()
-            if (!timer) timer = setInterval(tick, 5000)
-          }
-        }
-        if (!document.hidden) timer = setInterval(tick, 5000)
-        document.addEventListener('visibilitychange', onVisible)
-        return () => {
-          if (timer) { clearInterval(timer); timer = null }
-          document.removeEventListener('visibilitychange', onVisible)
-        }
-      }, [])
-
-      const byId = (sessions && sessions.byId) || {}
-      const archived = archivedIds || new Set()
-      // 先收集全部有效外派行（带 updatedAt），按最后活动时间倒序排序后再按独立上限
-      // 截断——显示的是「最近活动」的 N 个，而不是接口返回顺序的前 N 个。
-      const allRows = []
-      for (const id of workerIds) {
-        if (typeof id !== 'string' || !id) continue
-        const row = byId[id]
-        if (!row || row.blank || row.origin === 'subagent' || archived.has(id)) continue
-        // Same dot logic as selectActivity (kept inline so the upper group's
-        // filtering/sorting/truncation semantics stay byte-for-byte unchanged).
-        const st = statuses && statuses.get ? statuses.get(id) : undefined
-        const running = (st && st.running !== undefined) ? st.running : row.running
-        const unread = !!(st && st.completionUnread === true)
-        const awaiting = !!(st && st.pendingInteraction !== undefined)
-        const state = awaiting ? 'awaiting' : (running ? 'ongoing' : (unread ? 'unread' : 'idle'))
-        allRows.push({ id, state, label: dispatchLabel(row, id), updatedAt: row.updatedAt || 0 })
-      }
-      allRows.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      const rows = allRows.slice(0, clampDispatchLimit(dispatchLimit))
-
-      // Nothing fetched yet: render nothing rather than flashing "暂无外派对话".
-      if (!loaded) return null
-      if (failed) return h('div', { 'data-enkeep-worker-error': true }, '外派列表读取失败，稍后自动重试')
-      if (!rows.length) return h('div', { 'data-enkeep-worker-empty': true }, '暂无外派对话')
-      return h('div', { 'data-enkeep-worker-list': true }, rows.map((it) =>
-        h('button', {
-          key: it.id,
-          type: 'button',
-          'data-enkeep-worker-item': true,
-          'data-enkeep-worker-current': it.id === activeWorkerId ? true : undefined,
-          title: it.label,
-          onClick: () => onOpenWorker(it.id),
-        },
-          h('span', { 'data-enkeep-worker-dot': it.state }),
-          h('span', { 'data-enkeep-worker-label': true }, it.label))))
-    }
-
-    /**
-     * AlternateSendButton — one button that submits the mode OPPOSITE to the
-     * configured busy-Enter preference, placed beside the native Send button so
-     * the two buttons together cover queue and steer without touching config.
-     *
-     * `busyEnter` is read from the official settings form ('ui-conversation'):
-     *   queue (default) -> this button steers ("插话发送")
-     *   steer           -> this button queues ("排队发送")
-     * The native primary button uses `busyEnter` for plain Enter, so the two are
-     * complementary. Submit rides the session shell (the same object the native
-     * Send button drives), resolved from the public session service in the
-     * input.right slot entry's inject — never the bar's private `keyboard` face.
-     */
-    function AlternateSendButton({ shell, busyEnter, useInput, useSessionStatus, useSession, sessionId }) {
-      if (!shell || typeof shell.submit !== 'function') return null
-      const mode = busyEnter === 'steer' ? 'queue' : 'steer'
-      const label = mode === 'steer' ? '插话发送' : '排队发送'
-      const input = typeof useInput === 'function' ? useInput((s) => s) : undefined
-      const statuses = typeof useSessionStatus === 'function' ? useSessionStatus((s) => s) : undefined
-      const st = statuses && typeof statuses.get === 'function' && sessionId !== void 0 ? statuses.get(sessionId) : undefined
-      const running = !!(st && st.running === true)
-      // Steer is unavailable for non-continuable subagents (official :18827:
-      // steeringAvailable = subagent === null || subagent.address.mode === 'continuable').
-      // useSession is a root standard hook, so it is reachable in session slots.
-      const session = typeof useSession === 'function' ? useSession((s) => s) : undefined
-      const subagent = session ? session.subagent : undefined
-      const steeringAvailable = subagent == null || (subagent.address && subagent.address.mode === 'continuable')
-      // The native stop button's gate is `interruptible = running && continuable`
-      // (official :18950/:19089), where continuable = subagent?.address.mode ===
-      // "continuable" (:18818) — FALSE for the primary session (subagent === null).
-      // Keep it distinct from steeringAvailable: using the latter here would
-      // wrongly shift the button left in the primary session while running.
-      const continuable = !!(subagent && subagent.address && subagent.address.mode === 'continuable')
-      const draft = input && typeof input.draft === 'string' ? input.draft : ''
-      const phase = input ? input.phase : 'plain'
-      const attachments = input && Array.isArray(input.attachmentIds) ? input.attachmentIds.length : 0
-      const hasContent = draft.trim() !== '' || attachments > 0
-      // Steer needs a running turn AND a steer-capable session (official
-      // resolveSubmitMode forces queue otherwise), so disable it when either fails.
-      const disabled = !hasContent || phase !== 'plain' || (mode === 'steer' && (!running || !steeringAvailable))
-      // Icon mirrors the native primary button's inline SVG (16x16, currentColor).
-      // queue = stacked rows (join the queue); steer = bolt (cut into the turn).
-      const icon = mode === 'steer'
-        ? h('svg', { viewBox: '0 0 16 16', width: '16', height: '16', 'aria-hidden': true },
-          h('path', { d: 'M9 1 3 9h4l-1 6 7-9H9l1-5z', fill: 'currentColor' }))
-        : h('svg', { viewBox: '0 0 16 16', width: '16', height: '16', 'aria-hidden': true },
-          h('path', { d: 'M2 3h12v2H2zm0 4h12v2H2zm0 4h8v2H2z', fill: 'currentColor' }))
-      return h('button', {
-        type: 'button', 'data-enkeep-send-mode': mode,
-        'data-enkeep-send-shift': running && continuable ? '1' : '0',
-        title: label, 'aria-label': label,
-        disabled,
-        onMouseDown: (e) => e.preventDefault(),
-        onClick: () => shell.submit(mode, 'click'),
-      }, icon)
-    }
-
-    /** Slot wrapper: subscribes to the official settings form so the button's
-     * mode/label follow busyEnter changes live, then renders the button. */
-    function AlternateSendSlot({ shell, convForm, useInput, useSessionStatus, useSession, sessionId }) {
-      const [, force] = React.useState(0)
-      React.useEffect(() => {
-        if (!convForm || typeof convForm.subscribe !== 'function') return undefined
-        return convForm.subscribe(() => force((n) => n + 1))
-      }, [convForm])
-      let busyEnter = 'queue'
-      if (convForm && typeof convForm.getSnapshot === 'function') {
-        const snap = convForm.getSnapshot() || {}
-        const v = snap.value || snap
-        if (v.busyEnter === 'steer' || v.busyEnter === 'queue') busyEnter = v.busyEnter
-      }
-      return h(AlternateSendButton, { shell, busyEnter, useInput, useSessionStatus, useSession, sessionId })
     }
 
     // Composer dock carries no UI of its own: it exists only to hold the single
@@ -2976,19 +2588,12 @@ window.__ModuleLoader__.load({
       // 对话常驻一段；提示词 / 工作区 / 技能三个低频段合并在同一个页签区（默认提示词）。
       // 选中的工作区只影响新建会话目录。
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState(null)
-      // 外派子树唯一驱动源：selectedId。选中某个助手对话时，它的外派会话以
-      // 树形直接挂在该行下面，不再有独立的底部面板。同步 ref 保证同一帧连点
-      // 读到最新值；收起状态只对「当前选中的那一条」生效（换个对话即自动展开）。
+      // 同步 ref 保证同一帧连点读到最新选中的会话。
       const [selectedId, setSelectedId] = React.useState(null)
       const selectedIdRef = React.useRef(null)
-      const [collapsedWorkersFor, setCollapsedWorkersFor] = React.useState(null)
-      // 外派高亮与 selectedId（助手对话）解耦：点击外派只改高亮、打开会话，
-      // 不动上区选中态也不收起子树，保证在一个助手对话下能连续查看全部外派。
-      const [activeWorkerId, setActiveWorkerId] = React.useState(null)
       const [, setTick] = React.useState(0)
       const [hours, setHours] = React.useState(24)
       const [itemLimit, setItemLimit] = React.useState(DEFAULT_ITEM_LIMIT)
-      const [dispatchLimit, setDispatchLimit] = React.useState(DEFAULT_DISPATCH_LIMIT)
       const [busy, setBusy] = React.useState(false)
       const busyRef = React.useRef(false)
       // Pinned set + dialogs (row actions). The authoritative list lives on the
@@ -3054,8 +2659,6 @@ window.__ModuleLoader__.load({
         setHours(Number.isFinite(h) && h >= 1 ? h : 24)
         const n = Number(val.activityItemLimit)
         setItemLimit(Number.isFinite(n) && n >= 1 && n <= 200 ? Math.trunc(n) : DEFAULT_ITEM_LIMIT)
-        const d = Number(val.dispatchItemLimit)
-        setDispatchLimit(Number.isFinite(d) && d >= 1 && d <= 200 ? Math.trunc(d) : DEFAULT_DISPATCH_LIMIT)
       }
       React.useEffect(() => form.subscribe(readLimits), [form])
       React.useEffect(() => { readLimits() }, [form])
@@ -3160,7 +2763,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         try {
           await deleteWorkspace(target.workspaceId)
-          // 删除的若是当前选中工作区，清掉选中态，否则顶部两个新建入口会拿失效 id。
+          // 删除的若是当前选中工作区，清掉选中态，否则顶部新建入口会拿失效 id。
           setSelectedWorkspaceId((cur) => cur === target.workspaceId ? null : cur)
         } catch (err) {
           console.warn('[enkeep] workspace delete failed', err)
@@ -3191,17 +2794,12 @@ window.__ModuleLoader__.load({
         } finally { busyRef.current = false; setBusy(false) }
       }
 
-      // 活跃派生会话映射（只读 ?all=1）：挂载即启动单例轮询，订阅快照传给 selectActivity。
-      React.useEffect(() => derivedActivityStore.start(), [])
-      const derivedState = useExternalStore(derivedActivityStore)
-      const activeDerived = derivedState && derivedState.sessions ? derivedState.sessions : null
-
       const sessions = useSessions ? useSessions((s) => s) : undefined
       const statuses = useSessionStatus ? useSessionStatus((s) => s) : undefined
       const ws = useWorkspaces ? useWorkspaces((s) => s) : undefined
       const archived = ws && ws.archivedSessionIds ? new Set(ws.archivedSessionIds) : new Set()
       // 传有序数组而非 Set：置顶区排序需要「最近置顶在最上」的顺序信息。
-      const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinned, itemLimit, activeDerived)
+      const groups = selectActivity(sessions, statuses, archived, hours, Date.now(), pinned, itemLimit)
       const items = groups.conversations
 
       // 技能段：数据来自官方会话级 RPC（与输入框 `/` 选择器同一份集合）。
@@ -3288,7 +2886,17 @@ window.__ModuleLoader__.load({
       }, [skillView, skillDelete, skillDeleteBusy])
       const onCopySkillPath = (skill) => {
         const target = skill && typeof skill.path === 'string' ? skill.path : ''
-        copyTextToClipboard(target).then((ok) => setCopyHint({ name: skill ? skill.name : '', ok }))
+        copyTextToClipboard(target).then((ok) => setCopyHint({
+          text: ok ? '已复制技能路径' : '复制技能路径失败',
+          ok,
+        }))
+      }
+      const copySessionId = (id) => {
+        const target = typeof id === 'string' ? id : ''
+        copyTextToClipboard(target).then((ok) => setCopyHint({
+          text: ok ? '已复制对话 ID' : '复制对话 ID 失败',
+          ok,
+        }))
       }
       const closeSkillView = () => setSkillView(null)
       const openSkillDelete = (skill) => {
@@ -3390,11 +2998,11 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKey)
       }, [promptEditor])
 
-      // 工作区 tab：排除派任务目录（固定前缀与 dsh-assistant 约定一致）。
+      // 工作区 tab：排除历史派任务目录（旧插件遗留），避免任务目录混入工作区列表。
       // 工作区项字段：workspaceId / path / title / sessionIds / createdAt（无 label）。
       const TASK_DIR_PREFIX = 'da-task-'
       const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
-      // 工作区段始终可见：即使全部是任务目录（过滤后为空），两个新建入口与新增工作区入口仍保留。
+      // 工作区段始终可见：即使全部是任务目录（过滤后为空），标准新建入口与新增工作区入口仍保留。
       const workspaceItemsRaw = (ws && Array.isArray(ws.items) ? ws.items : []).filter((w) => !baseName(w && w.path).startsWith(TASK_DIR_PREFIX))
       // 排序：按工作区内「最近一条会话的最后活动时间」倒序（宿主注册表顺序是新建在前，
       // 老工作区会沉到底，不符合使用习惯）。没有可用会话时间时退回工作区 createdAt，
@@ -3419,17 +3027,15 @@ window.__ModuleLoader__.load({
       // 「当前工作区」与对话行的「当前对话」同义：优先用当前会话所属工作区自动推导，
       // 用户手动点选某个工作区时以点选为准（它同时是「新建会话」的落点）。
       // 没有打开任何会话时退回「最近活跃的对话所属工作区」，保证标记始终有意义。
-      // 只认列表里可见的工作区——外派会话属于 da-task-* 隐藏目录，推导结果不在列表里就不标。
+      // 只认列表里可见的工作区——历史任务会话属于 da-task-* 隐藏目录，推导结果不在列表里就不标。
       const workspaceIdOfSession = (sid) => {
         if (!sid) return null
         const hit = workspaceItems.find((w) => w && Array.isArray(w.sessionIds) && w.sessionIds.indexOf(sid) >= 0)
         return hit ? hit.workspaceId : null
       }
-      // 第二级 must be the row the sidebar has selected, not `items[0]`: when the
-      // main view is a dispatched worker the row stays on its parent assistant
-      // conversation (`onOpenWorker` never writes `selectedIdRef`), so this level
-      // answers correctly. `items[0]` is only the last resort — it is ordered by
-      // pinned rank then static id order, *not* by activity.
+      // 第二级 must be the row the sidebar has selected, not `items[0]`:
+      // `items[0]` is only the last resort — it is ordered by pinned rank then
+      // static id order, *not* by activity.
       const sessionWorkspaceId = workspaceIdOfSession(groups.current)
         || workspaceIdOfSession(selectedIdRef.current)
         || (items.length ? workspaceIdOfSession(items[0].id) : null)
@@ -3465,52 +3071,21 @@ window.__ModuleLoader__.load({
         : h('div', { 'data-enkeep-activity-empty': true }, '暂无工作区')
 
       // 点击行：同一事件内先同步更新 selectedId，再异步打开会话。
-      // openSession 的完成不写回任何子树状态（selectedId 是子树唯一驱动源）。
-      // 助手行不画箭头键：再次点击同一行即收起/展开它的外派子树。
-      const onSelectRow = (id, options) => {
-        const assistant = !!(options && options.assistant)
-        const alreadySelected = id === (selectedId || groups.current)
+      const onSelectRow = (id) => {
         selectedIdRef.current = id
         setSelectedId(id)
         // 打开某个对话后，「当前工作区」交给会话归属推导，手动点选的工作区不再占位。
         setSelectedWorkspaceId(null)
-        setActiveWorkerId(null) // 换助手对话：旧外派高亮失效，等子树重取后按 current 重定
-        if (assistant && alreadySelected) {
-          setCollapsedWorkersFor((prev) => (prev === id ? null : id))
-        } else {
-          setCollapsedWorkersFor(null)
-        }
-        // Skip the redundant re-open only when this conversation is already the
-        // main view; keeping the call otherwise is what lets a click on the
-        // parent row navigate back from a dispatched worker.
         if (groups.current !== id) openSession(id)
-      }
-
-      // 点击子树外派行：只记高亮 + 打开会话；selectedId 保持不变、子树不收起。
-      // openSession 会把主界面 current 切到 worker，下面的校正逻辑识别 worker 后不再
-      // 改写 selectedId，从而保住上区助手对话与整棵子树。
-      const onOpenWorker = (id) => {
-        setActiveWorkerId(id)
-        openSession(id)
       }
 
       // derived current 校正：只在 current 本身变化时介入。初始化（selectedId 为空）
       // 以 current 为准；外部切换/retainedBy 变化走与点击相同的 重设→重取 路径。
-      // 例外：current 是外派 worker 会话时（点外派或从侧栏切到 worker），上区助手
-      // 对话与整棵子树都保持不动，只把高亮同步到该 worker。
       const prevCurrentRef = React.useRef(undefined)
       React.useEffect(() => {
         const prev = prevCurrentRef.current
         prevCurrentRef.current = groups.current
         if (!groups.current) return
-        const currentRow = sessions && sessions.byId ? sessions.byId[groups.current] : undefined
-        if (isAssistantWorkerSession(groups.current, currentRow)) {
-          setActiveWorkerId(groups.current)
-          return
-        }
-        // mainView 回到非 worker（如从官方侧栏点回同一助手、或 worker 被关闭/归档）时
-        // 一律清外派高亮；否则下面两个早退分支会让绿高亮残留、与主界面不符。
-        setActiveWorkerId(null)
         const adoptingInitial = !selectedIdRef.current
         const correctedExternally = prev !== undefined && prev !== groups.current && selectedIdRef.current !== groups.current
         if (!adoptingInitial && !correctedExternally) return
@@ -3521,19 +3096,11 @@ window.__ModuleLoader__.load({
       // 左栏始终渲染：空会话/空工作区时保留头部动作与空态，不再整条隐藏。
 
       return h('div', { 'data-enkeep-activity-list': true },
-        // 两个新建入口的大按钮行（回退 + 点击转发目标）：默认被顶栏 22×22 的
-        // +A / +S 小按钮取代（html[data-enkeep-header-new] 时 display:none），
+        // 标准新建入口的大按钮行（回退 + 点击转发目标）：默认被顶栏 22×22 的
+        // +S 小按钮取代（html[data-enkeep-header-new] 时 display:none），
         // 只有小按钮注入失败时才显示；小按钮点击转发到这里，复用下面的
         // runAction / busy / selectedWorkspaceId / newSession。
         h('div', { 'data-enkeep-new-row': true },
-          h('button', {
-            type: 'button',
-            'data-enkeep-new': 'assistant',
-            disabled: busy,
-            title: '新建助手模式对话',
-            'aria-label': '新建助手模式对话',
-            onClick: runAction(() => newSession('dsh-assistant-main', selectedWorkspaceId)),
-          }, h(NewSessionIcon, null), h('span', { 'data-enkeep-new-label': true }, '助手对话')),
           h('button', {
             type: 'button',
             'data-enkeep-new': 'standard',
@@ -3563,43 +3130,28 @@ window.__ModuleLoader__.load({
             items.length
             ? items.map((it) => {
               const isSelectedRow = it.id === (selectedId || groups.current)
-              // 只有助手模式会话才有外派子树；不画箭头键，靠再次点击该行收起/展开。
-              const isAssistantRow = it.countKind === 'dispatch'
-              const treeOpen = isAssistantRow && isSelectedRow && collapsedWorkersFor !== it.id
               return h('div', { key: it.id, 'data-enkeep-activity-group': true },
                 h('div', {
                   'data-enkeep-activity-item': true,
                   'data-enkeep-pinned': it.pinned ? true : undefined,
-                  // 单一高亮源：优先 selectedId（子树驱动的助手对话），未选时退回 current。
-                  // 不用 OR —— 从侧栏切到另一个助手而 openSession 未落地时，OR 会让旧 current
+                  // 单一高亮源：优先 selectedId（当前选中的对话），未选时退回 current。
+                  // 不用 OR —— 从侧栏切到另一个对话而 openSession 未落地时，OR 会让旧 current
                   // 与新 selectedId 同帧双高亮；单一源始终只亮一行。
                   'data-enkeep-current': isSelectedRow ? true : undefined,
                 },
                   h('button', {
                     type: 'button',
                     'data-enkeep-activity-main': true,
-                    // tooltip 与高亮同源：点外派后 mainView 是 worker，被驱动的助手标
-                    // 「外派来源对话」，真正 mainView 的助手才标「当前对话」。
                     title: it.label + (it.awaiting ? '（等待互动）' : '')
-                      + (!isSelectedRow ? ''
-                        : (it.current ? '（当前对话）' : '（外派来源对话）')),
-                    'aria-expanded': isAssistantRow ? treeOpen : undefined,
-                    onClick: () => onSelectRow(it.id, { assistant: isAssistantRow }),
+                      + (it.current ? '（当前对话）' : ''),
+                    onClick: () => onSelectRow(it.id),
                   },
                     h('span', { 'data-enkeep-dot': it.state }),
                     h('span', { 'data-enkeep-activity-label': true }, it.label),
-                    it.countKind === 'dispatch'
-                      ? h('span', {
-                        'data-enkeep-assistant-badge': true,
-                        title: '助手模式',
-                      }, 'A')
-                      : null,
                     it.activityCount > 0
                       ? h('span', {
                         'data-enkeep-activity-count': true,
-                        title: it.countKind === 'dispatch'
-                          ? ('外派活跃 ' + it.activityCount)
-                          : ('运行中的直接子智能体 ' + it.activityCount),
+                        title: '运行中的直接子智能体 ' + it.activityCount,
                       }, '(' + it.activityCount + ')')
                       : null),
                   h('div', { 'data-enkeep-activity-row-actions': true },
@@ -3624,19 +3176,15 @@ window.__ModuleLoader__.load({
                       title: it.pinned ? '取消置顶' : '置顶',
                       'aria-label': it.pinned ? '取消置顶' : '置顶',
                       onClick: (e) => { e.stopPropagation(); togglePin(it.id) },
-                    }, h(HeaderIcon, { kind: it.pinned ? 'unpin' : 'pin' })))),
-                // 外派子树直接挂在这一行下面（不再是底部的独立面板）。
-                treeOpen
-                  ? h(WorkerSubtree, {
-                    parentId: it.id,
-                    sessions,
-                    statuses,
-                    archivedIds: archived,
-                    dispatchLimit,
-                    activeWorkerId,
-                    onOpenWorker,
-                  })
-                  : null)
+                    }, h(HeaderIcon, { kind: it.pinned ? 'unpin' : 'pin' })),
+                    h('button', {
+                      type: 'button',
+                      'data-enkeep-row-action': true,
+                      'data-enkeep-row-copy-id': true,
+                      title: '复制对话 ID',
+                      'aria-label': '复制对话 ID',
+                      onClick: (e) => { e.stopPropagation(); copySessionId(it.id) },
+                    }, h(HeaderIcon, { kind: 'copy' })))))
             })
               : h('div', { 'data-enkeep-activity-empty': true }, '暂无活动会话'))),
           // 下段：提示词 / 工作区 / 技能合并成一个页签区（默认提示词），段头即
@@ -3759,7 +3307,7 @@ window.__ModuleLoader__.load({
         copyHint ? portalToBody(h('div', {
           'data-enkeep-copy-hint': true,
           'data-hint-ok': copyHint.ok ? true : undefined,
-        }, copyHint.ok ? '已复制技能路径' : '复制失败')) : null,
+        }, copyHint.text)) : null,
         // 提示词编辑：与技能查看同一种「盖住右侧聊天区」的整块面，不是居中弹窗。
         promptEditor ? portalToBody(h(PromptEditor, {
           draft: promptEditor,
@@ -4228,7 +3776,6 @@ window.__ModuleLoader__.load({
       return { subscribe, getSnapshot, registerInserter, insert, insertContent, upsert, remove, resetCount, resetAllCounts, setMode, addToGlobal }
     }
     const wordStore = createWordStore()
-    const derivedActivityStore = createDerivedActivityStore()
 
     // --- Skill catalog: official session-scoped RPC -------------------------
     // One source for both surfaces (sidebar section + composer word panel).
@@ -5007,8 +4554,9 @@ window.__ModuleLoader__.load({
     // `soft` is the arithmetic midpoint of #ebebeb (235,235,235) and #dcdcdc
     // (220,220,220): (235+220)/2 = 227.5 → 228 per channel → #e4e4e4; `dim` is
     // #dcdcdc. `default` maps to the empty string, which means "remove the
-    // variable" so the CSS falls back to the official
-    // `--dsw-alias-label-primary` token.
+    // variable" so the CSS falls back to its declared colour (usually the
+    // near-white literal #f9fafb; some component rules fall back to the
+    // official `--dsw-alias-label-primary` token).
     const DARK_TEXT_TONE = { default: '', soft: '#e4e4e4', dim: '#dcdcdc' }
     const DARK_TEXT_TONE_FIELD = 'darkTextTone'
     function readDarkTextTone(form) {
@@ -5093,9 +4641,9 @@ window.__ModuleLoader__.load({
     // child seat shadows it while mounted, and the official content comes back as
     // soon as the registration is disposed. Our single state source is the
     // volatile `sidebarMode` config field.
-    // --- Header mini new-session entries (+A / +S) --------------------------
-    // 大行 [data-enkeep-new-row] 里两个 117×38 的按钮占 54px（38 + 12 底边距 +
-    // 4 区间距），太占地方。这里把两个入口缩成 22×22 的「+A」「+S」，插进官方
+    // --- Header mini new-session entry (+S) ---------------------------------
+    // 大行 [data-enkeep-new-row] 的 117×38 按钮占 54px（38 + 12 底边距 +
+    // 4 区间距），太占地方。这里把标准入口缩成 22×22 的「+S」，插进官方
     // logo 行、收起/展开按钮左侧；点击转发到隐藏的大行按钮，复用
     // runAction / busy / selectedWorkspaceId / newSession，不复制业务逻辑。
     // 只有小按钮注入成功才隐藏大行（html[data-enkeep-header-new]）；找不到官方
@@ -5124,7 +4672,6 @@ window.__ModuleLoader__.load({
     const HEADER_NEW_ATTR = 'data-enkeep-header-new'
     const HEADER_NEW_TOGGLE = 'button[aria-label="收起侧边栏"], button[aria-label="打开侧边栏"]'
     const HEADER_NEW_PRESETS = [
-      ['assistant', '新建助手模式对话', '+A'],
       ['standard', '新建标准模式对话', '+S'],
     ]
 
@@ -5398,14 +4945,12 @@ window.__ModuleLoader__.load({
       const darkTone = readDarkTextTone(form)
       const showWords = value.showCommonWords !== false
       const showRequirements = value.showRequirements !== false
-      const showSendMode = value.showSendModeButtons !== false
+      const statsInHeader = value.statsInHeader === true
       const wide = value.chatWidth === 'wide'
       const hoursRaw = Number(value.activityWindowHours)
       const hours = Number.isFinite(hoursRaw) && hoursRaw >= 1 ? hoursRaw : 24
       const limitRaw = Number(value.activityItemLimit)
       const itemLimit = Number.isFinite(limitRaw) && limitRaw >= 1 && limitRaw <= 200 ? Math.trunc(limitRaw) : DEFAULT_ITEM_LIMIT
-      const dispatchRaw = Number(value.dispatchItemLimit)
-      const dispatchLimit = Number.isFinite(dispatchRaw) && dispatchRaw >= 1 && dispatchRaw <= 200 ? Math.trunc(dispatchRaw) : DEFAULT_DISPATCH_LIMIT
       const busy = React.useRef(false)
       // 配置写入串行化：不丢操作（旧实现 busy 时直接 return，快速改两个框
       // 会吞掉后一次），也不并发写同一个配置。
@@ -5493,11 +5038,7 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             h('span', null, '普通会话最多显示（1~200）'),
             numInput('activityItemLimit', 1, 200, itemLimit),
-            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '上区对话列表最多列出 N 个普通会话；置顶会话全部显示、不占这个名额')),
-          h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            h('span', null, '外派列表最多显示（1~200）'),
-            numInput('dispatchItemLimit', 1, 200, dispatchLimit),
-            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '外派子树每条父对话的显示上限（默认 10，与上方会话数互不影响）')))
+            h('span', { style: { fontSize: 12, opacity: 0.6 } }, '上区对话列表最多列出 N 个普通会话；置顶会话全部显示、不占这个名额')))
       } else {
         pane = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
           h('div', { style: { fontWeight: 600 } }, '显示与快捷栏'),
@@ -5507,9 +5048,12 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
             h('input', { type: 'checkbox', checked: showRequirements, onChange: (e) => set('showRequirements', e.target.checked) }),
             h('span', null, '显示要求按钮（输入框右侧）')),
+          // 统计条搬家：默认关闭。开启后会把 composer 的统计行（turn/step、
+          // tokens、上下文%）钉到 header 右侧；0.3 的 slot 锚点会削弱运行时
+          // 测量，位置可能不准，关闭时统计行留在 composer 原位。
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            h('input', { type: 'checkbox', checked: showSendMode, onChange: (e) => set('showSendModeButtons', e.target.checked) }),
-            h('span', null, '在发送按钮旁显示互补发送按钮（插话/排队）')))
+            h('input', { type: 'checkbox', checked: statsInHeader, onChange: (e) => set('statsInHeader', e.target.checked) }),
+            h('span', null, '把统计行显示在顶部栏右侧（默认关闭）')))
       }
 
       return h('div', { className: 'ekeep-set-body' },
@@ -5715,62 +5259,114 @@ window.__ModuleLoader__.load({
           return () => { stopStyle() }
         }, 'enkeep: mermaid fit')
 
-        // (3b) Header title: prefix the NATIVE current crumb with the workspace
-        // dir and enlarge it in place (done by HEADER_CSS). We register an
-        // empty-render driver in the additive LIST slot
-        // "conversation.session.header.actions" purely to get reactive session
-        // data for the prefix string — it adds no visible entry to the header.
+        // (3b) Header title + single-line header + stats-dock relocation.
+        // All three restyle or relocate official DOM that enkeep does not own:
+        // the native crumb (prefixed with the workspace dir and enlarged by
+        // HEADER_CSS / COMPACT_HEADER_CSS), the two native header rows, and the
+        // composer's stats row. They only make sense while enkeep owns the left
+        // column, so they are mounted for `sidebarMode === 'enkeep'` and follow
+        // the footer switch live; in official mode nothing here registers, which
+        // is what keeps the official header and the composer's own stats row
+        // untouched. The LIST-slot registration below is an empty-render driver
+        // used purely to obtain reactive session data for the crumb prefix — it
+        // adds no visible entry to the header.
         // NOTE: never use "conversation.session.header.lineage" — it is
         // kind:"single", is already registered by
         // @deepseek-ai/dsh-client-ui-subagent, and a second registration at the
         // same priority throws, which fails that entry at web boot
         // ("1 entry did not activate"). Style/disposer are idempotent.
         ctx.effect(() => {
-          const stopStyle = installHeaderStyle()
-          const stopCompactStyle = installCompactHeaderStyle()
-          const stopHeader = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-            name: 'conversation.session.header.actions',
-            id: 'enkeep-header-title',
-            order: 5,
-            inject: () => ({}),
-          }, (props) => h(HeaderTitle, {
-            useSessions: props.useSessions,
-            sessionId: props.sessionId,
-          })))
-          return () => {
-            stopHeader()
-            stopStyle()
-            stopCompactStyle()
-            if (typeof document !== 'undefined') {
-              document.documentElement.style.removeProperty('--enkeep-dir-prefix')
-              document.documentElement.style.removeProperty('--enkeep-tabs-left')
-              document.documentElement.style.removeProperty('--enkeep-tabs-shift')
+          let stopHeader = null
+          let stopStats = null
+          const mountHeader = () => {
+            if (stopHeader !== null) return
+            const stopStyle = installHeaderStyle()
+            const stopCompactStyle = installCompactHeaderStyle()
+            const stopSlot = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+              name: 'conversation.session.header.actions',
+              id: 'enkeep-header-title',
+              order: 5,
+              inject: () => ({}),
+            }, (props) => h(HeaderTitle, {
+              useSessions: props.useSessions,
+              sessionId: props.sessionId,
+            })))
+            // 老版 enkeep-assistant-task-stats：常驻显示当前会话的活动计数，
+            // 排在「标准模式」之后。服务用延迟注入（非顶层硬依赖），缺席时静默降级。
+            const stopStatsStyle = installTaskStatsStyle()
+            let stopChip = null
+            let chipDisposed = false
+            const stopService = ctx.inject(['sessionPanelActivities'], (scope) => {
+              if (chipDisposed || stopChip !== null) return
+              const service = scope.sessionPanelActivities
+              stopChip = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+                name: 'conversation.session.header.actions',
+                id: 'enkeep-assistant-task-stats',
+                order: 6,
+                inject: (sessionId) => ({ service, sessionId }),
+              }, (props) => h(SessionActivityStats, {
+                service: props.service,
+                sessionId: props.sessionId,
+              })))
+            })
+            stopHeader = () => {
+              chipDisposed = true
+              if (typeof stopChip === 'function') stopChip()
+              // ctx.inject 返回 fiber（带 dispose()），不是函数 disposer。
+              if (stopService && typeof stopService.dispose === 'function') stopService.dispose()
+              stopStatsStyle()
+              stopSlot()
+              stopStyle()
+              stopCompactStyle()
+              if (typeof document !== 'undefined') {
+                document.documentElement.style.removeProperty('--enkeep-dir-prefix')
+                document.documentElement.style.removeProperty('--enkeep-tabs-left')
+                document.documentElement.style.removeProperty('--enkeep-tabs-shift')
+              }
             }
           }
-        }, 'enkeep: header title')
-
-        // (3a-2) Stats dock relocation: the composer's stats row (turn/step,
-        // tokens, context %) is official DOM, so it cannot be re-rendered in
-        // the header. We pin it into the header's right band with measured CSS
-        // vars and let the composer lose 26px at the bottom. See
-        // docs/DOCK-STATS-TO-HEADER-PLAN.md for the acceptance numbers.
-        ctx.effect(() => {
-          const stopStyle = installStatsDockStyle()
-          const stopMeasure = startStatsDockMeasure()
-          return () => { stopMeasure(); stopStyle() }
-        }, 'enkeep: stats dock')
-
-        // (3c) Derived-task stats chip in the SAME additive header.actions list,
-        // order 25 -> right after job-list (20). Never register lineage.
-        ctx.effect(() => {
-          const stopStyle = installTaskStatsStyle()
-          const stopChip = ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-            name: 'conversation.session.header.actions',
-            id: 'enkeep-assistant-task-stats',
-            order: 25,
-          }, (props) => h(AssistantTaskStats, { sessionId: props.sessionId })))
-          return () => { stopChip(); stopStyle() }
-        }, 'enkeep: assistant task stats')
+          const unmountHeader = () => {
+            if (stopHeader === null) return
+            const stop = stopHeader
+            stopHeader = null
+            stop()
+          }
+          // Stats dock relocation: the composer's stats row (turn/step, tokens,
+          // context %) is official DOM, so it cannot be re-rendered in the
+          // header. When `statsInHeader` is on we pin it into the header's right
+          // band with measured CSS vars and let the composer lose 26px at the
+          // bottom (see docs/DOCK-STATS-TO-HEADER-PLAN.md). It is OFF by
+          // default: the relocation moves official nodes, and 0.3 wraps every
+          // slot outlet in a `display:contents` anchor, so the measured offsets
+          // are no longer reliable. Off leaves the row in its native place
+          // under the composer.
+          const mountStats = () => {
+            if (stopStats !== null) return
+            const stopStyle = installStatsDockStyle()
+            const stopMeasure = startStatsDockMeasure()
+            stopStats = () => { stopMeasure(); stopStyle() }
+          }
+          const unmountStats = () => {
+            if (stopStats === null) return
+            const stop = stopStats
+            stopStats = null
+            stop()
+          }
+          // 顶栏与统计行属于**会话区**，不属于左栏：两个侧栏模式下必须完全一致，
+          // 只有左栏可以随 sidebarMode 变化。曾经在这里按 `sidebarMode !== 'enkeep'`
+          // 整体卸载（0.2.3 重构的失误），结果每切一次侧栏，右侧主窗口都会跳一下：
+          // header 从 48px 单行掉回原生 76px 两行、统计行从顶部掉回输入框下方。
+          // 现在只由 `statsInHeader` 决定统计行是否搬运，与侧栏模式无关。
+          const sync = () => {
+            const value = (form.getSnapshot().value || {})
+            mountHeader()
+            if (value.statsInHeader === true) mountStats()
+            else unmountStats()
+          }
+          const stopSub = form.subscribe(sync)
+          sync()
+          return () => { stopSub(); unmountStats(); unmountHeader() }
+        }, 'enkeep: header title + stats dock')
 
         // (4) Settings page entry with toggles + activity window input.
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -5831,53 +5427,6 @@ window.__ModuleLoader__.load({
           return () => { stopSub(); stopWords?.(); stopStyle() }
         }, 'enkeep: common words')
 
-        // (7) Alternate send button: one button beside the native Send button,
-        // submitting the mode opposite to the configured busy-Enter preference.
-        // The official preference lives in the 'ui-conversation' settings form;
-        // subscribe so the button label/mode follow config changes live.
-        ctx.effect(() => {
-          const convForm = ctx.configForms && typeof ctx.configForms.get === 'function'
-            ? ctx.configForms.get('ui-conversation') : undefined
-          let stopButton = null
-          const sync = () => {
-            const want = (form.getSnapshot().value || {}).showSendModeButtons !== false
-            if (want && stopButton === null) {
-              stopButton = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
-                name: 'conversation.input.right',
-                id: 'enkeep-alternate-send',
-                order: 31,
-                // Resolve the session shell from the public session service — the
-                // same shell the native Send button drives. Never the bar's private
-                // `keyboard` inject, which is not handed to child slots.
-                inject: (sessionId) => {
-                  let shell
-                  try {
-                    const actx = ctx.sessions.scope(sessionId)
-                    const conv = actx && actx.get('conversation')
-                    shell = conv && conv.input && conv.input.for(actx)
-                  } catch (e) {
-                    shell = undefined
-                  }
-                  return { shell }
-                },
-              }, (props) => h(AlternateSendSlot, {
-                shell: props.shell,
-                convForm,
-                useInput: props.useInput,
-                useSessionStatus: props.useSessionStatus,
-                useSession: props.useSession,
-                sessionId: props.sessionId,
-              })))
-            } else if (!want && stopButton !== null) {
-              const stop = stopButton
-              stopButton = null
-              stop()
-            }
-          }
-          const stopSub = form.subscribe(sync)
-          sync()
-          return () => { stopSub(); stopButton?.() }
-        }, 'enkeep: alternate send')
       },
     }
   },

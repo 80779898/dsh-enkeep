@@ -7,4 +7,4 @@
         darkTextTone: soft
         activityWindowHours: 24
         showCommonWords: true
-        showSendModeButtons: true
+        statsInHeader: true

@@ -1,5 +1,8 @@
 # 实施进度记录（ACTIVITY-LEFT-COLUMN-PLAN）
 
+> ⚠️ **部分记录已失效（0.2.2 起）**：`+A` 助手对话、外派子树、派生任务计数等
+> 记录随 `dsh-assistant` 体系移除。本文档仅作历史记录，**不得作为行为基准**。
+
 目标：左栏覆盖 + 双模式切换；默认 D-2 形态 1、D-3 Enkeep 模式、§2.6 接受 Enkeep 模式下总览页不可达。
 
 | 步骤 | 内容 | 状态 | 验收要点 |
@@ -222,7 +225,6 @@
   - 删除不再使用的 `[data-enkeep-modal][data-enkeep-modal-wide]`、`[data-enkeep-modal-head]`、`[data-enkeep-modal-close]`、`[data-enkeep-skill-view-body]` 规则；`[data-enkeep-viewer*]` 12 条新规则。
   - 删除技能仍用居中确认弹窗（危险操作需要「明示 + 阻断」，铺满整块反而不像确认），这是与设置页刻意不同的一处。
 - 验证（无头 Edge，`body` 路由打桩）：
-  - 展开态：`viewer rect 280,0,1000,900` == `centerCol 280,0,1000,900`；`sidebarRight 280`；`position:fixed`、`background rgb(255,255,255)`、`z-index 1000`；头高 48；内层宽 760；`markdown h1/strong/code` 全部命中；`truncated` 提示出现。
   - 侧栏可点：`elementFromPoint(40,120)` 仍命中 `[data-enkeep-sidebar]`。
   - 关闭键与 `Esc` 都能关（关闭后节点数 0）。
   - 侧栏收窄：viewer `x 280 → 56` 且等于 `centerCol.x`；展开回到 `280`；窗口缩到 1080×760 后宽度仍等于中栏宽度。

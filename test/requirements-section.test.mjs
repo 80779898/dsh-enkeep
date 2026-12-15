@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   GLOBAL_SECTION_HEADING,
+  REQUIREMENTS_KEY,
   SECTION_HEADING,
   SECTION_NAME,
   SECTION_ORDER,
@@ -10,7 +11,7 @@ import {
   installRequirementsSection,
 } from '../requirements.js'
 
-function makeHarness({ sessions = new Map(), states = new Map(), globalItems = [] } = {}) {
+function makeHarness({ sessions = new Map(), states = new Map(), globalItems = [], errors = new Map() } = {}) {
   const sections = []
   const contexts = []
   const global = { items: globalItems }
@@ -34,8 +35,15 @@ function makeHarness({ sessions = new Map(), states = new Map(), globalItems = [
       },
     },
     sessionProjections: {
-      stateOf(session) {
-        return states.get(session.id)
+      getProjections(session) {
+        if (errors.has(session.id)) {
+          return { values: {}, meta: {}, error: errors.get(session.id) }
+        }
+        const state = states.get(session.id)
+        return {
+          values: state === undefined ? {} : { [REQUIREMENTS_KEY]: state },
+          meta: {},
+        }
       },
     },
   }
@@ -45,7 +53,7 @@ function makeHarness({ sessions = new Map(), states = new Map(), globalItems = [
     },
   }
   installRequirementsSection(fakeCtx, store)
-  return { contexts, fakeCtx, global, sections, sessions, states }
+  return { contexts, errors, fakeCtx, global, sections, sessions, states }
 }
 
 function textOf(harness, context = {}) {
@@ -199,4 +207,20 @@ test('re-reads projection and global state without re-registering', () => {
   assert.match(second, /g-1/)
   assert.doesNotMatch(second, /first/)
   assert.equal(harness.sections.length, 1)
+})
+
+test('rethrows a projection error, including falsy thrown values', () => {
+  const session = { id: 'session-error', header: { origin: 'main' } }
+  const harness = makeHarness({
+    sessions: new Map([[session.id, session]]),
+    errors: new Map([[session.id, 0]]),
+  })
+
+  let thrown
+  try {
+    textOf(harness, { agent: { session } })
+  } catch (error) {
+    thrown = error
+  }
+  assert.equal(thrown, 0)
 })

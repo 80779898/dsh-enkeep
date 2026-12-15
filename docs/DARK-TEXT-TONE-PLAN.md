@@ -419,7 +419,6 @@ body[data-ds-dark-theme] [data-enkeep-viewer] [class*="_markdown_"]{color:var(--
 
 ### 13.2 改动范围
 
-`git status` 里本任务只有 6 个文件：`client.js`、`index.js`、`cordis.patch.yml`、`docs/DETAIL.md`、`docs/IMPLEMENTATION-PROGRESS.md`、新增 `docs/DARK-TEXT-TONE-PLAN.md`。`docs/douyin/2026-10-22-hot.md` 的删除与 `RIGHTBAR-*` 等未跟踪文档属于其它任务，未纳入、未触碰。
 
 删除的内容逐条核对：只有 `[data-enkeep-viewer-inner]` 里的一句 `color:var(--dsw-alias-label-primary)`（有意为之）、原来的三条硬编码深色规则（被三条新规则取代）。没有误删。
 

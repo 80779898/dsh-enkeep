@@ -1,5 +1,9 @@
 # 会话列表数量上限（默认 20，可配置）—— 开发计划
 
+> ⚠️ **部分内容已失效（0.2.2 起）**：文中 `dispatchItemLimit` 与「下区外派列表」随
+> `dsh-assistant` 体系一并移除，DSH 0.3 下不存在。本文档仅作历史记录，
+> **不得作为行为基准**；现行规格见 `docs/DETAIL.md`。
+
 > 状态：**已实施**（上区按本计划落地；下区外派列表最终拆为独立 `dispatchItemLimit`（默认 10），不再复用本计划的 `activityItemLimit`，见 `ACTIVITY-SPLIT-PANEL-DEV-PLAN.md` §9）—— 只规划步骤与内容（功能 + 技术），不含时间安排
 > 落点：`client.js` + **`index.js`（本次必须改）**。
 > 需求：会话悬浮条当前会话条数无实际限制（硬编码 `MAX_ITEMS = 30`），

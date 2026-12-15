@@ -18,6 +18,8 @@
  * 该会话历史打不开，并连带让会话列表 observe 失败、新建会话也失败。
  * `appendPluginRecord()` 会强制写入 `ignorable: true` 并校验 `plugin:` 命名空间，
  * 是插件私有状态的唯一正确通道。
+ * 0.3 起该函数由 `@deepseek-ai/dsh-session-store` 导出，`@deepseek-ai/dsh-session`
+ * 不再提供；见升级指南 session-store-package。
  *
  * ⚠️ 读取侧**不能**用 `pluginRecordOf()`：它要求类型满足插件记录正则（必须带
  * `plugin:` 前缀），而阶段 0 数据修补只给旧日志补了 `ignorable: true`、类型仍是
@@ -54,7 +56,7 @@ const LEGACY_EVENT_ADD = 'enkeep/requirements-add'
 const LEGACY_EVENT_UPDATE = 'enkeep/requirements-update'
 const LEGACY_EVENT_REMOVE = 'enkeep/requirements-remove'
 
-/** 写入路由与客户端必须携带的请求头（跨站请求无法自定义头）。 */
+/** 写入路由与客户端必须携带的请求头；0.3 路由默认要求认证并限 owner Peer，此头只是防跨站的附加约束。 */
 export const ROUTE_HEADER = 'x-dsh-enkeep-requirements'
 export const ROUTE_PREFIX = '/dsh-enkeep-requirements'
 
@@ -328,16 +330,16 @@ export function view(state) {
 // 会话事件写入（唯一的写入通道）
 // ---------------------------------------------------------------------------
 
-/** 延迟解析 `@deepseek-ai/dsh-session`，解析失败只影响写入、不拖垮插件加载。 */
-let sessionModulePromise
+/** 延迟解析 `@deepseek-ai/dsh-session-store`，解析失败只影响写入、不拖垮插件加载。 */
+let sessionStoreModulePromise
 
 /**
- * 取 `appendPluginRecord`。
+ * 取 `appendPluginRecord`（0.3 起由 `@deepseek-ai/dsh-session-store` 导出）。
  *
  * 用动态 import 而不是静态 import：与 `@deepseek-ai/dsh-tools` 同样的取舍，
  * 包解析失败不能让整个 enkeep 插件起不来。
  *
- * 只认具名导出：`@deepseek-ai/dsh-session` 是纯 ESM 具名导出模块，没有 default。
+ * 只认具名导出：`@deepseek-ai/dsh-session-store` 是纯 ESM 具名导出模块，没有 default。
  * 不走 `module.default?.` 兜底——那只会拿到另一份模块副本，而 `#appendRecord`
  * 的私有字段访问在跨副本时会抛 `TypeError`。
  *
@@ -347,25 +349,25 @@ let sessionModulePromise
  * @returns {Promise<(session: any, type: string, data: any) => number>}
  */
 async function loadAppendPluginRecord() {
-  if (sessionModulePromise === undefined) {
-    sessionModulePromise = import('@deepseek-ai/dsh-session').then(
+  if (sessionStoreModulePromise === undefined) {
+    sessionStoreModulePromise = import('@deepseek-ai/dsh-session-store').then(
       (module) => {
         const fn = module.appendPluginRecord
         if (typeof fn !== 'function') {
           throw new Error(
-            '@deepseek-ai/dsh-session does not export appendPluginRecord (kernel too old; a version providing plugin records is required)',
+            '@deepseek-ai/dsh-session-store does not export appendPluginRecord (DSH 0.3 session store is required)',
           )
         }
         return fn
       },
       (error) => {
         // 仅解析失败不缓存，下次重试
-        sessionModulePromise = undefined
+        sessionStoreModulePromise = undefined
         throw error
       },
     )
   }
-  return sessionModulePromise
+  return sessionStoreModulePromise
 }
 
 /**
@@ -395,6 +397,21 @@ async function appendRequirementRecord(session, event) {
 /** DSH home：环境变量优先，退回 ~/.dsh（与 index.js 同一约定）。 */
 export function dshHome() {
   return process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+}
+
+/**
+ * 0.3 的 WebServer 默认要求认证，且 `route.handler(req, res, peer)` 的第三参
+ * 就是准入 Peer（`dsh-host-webserver` 的 `responder.handler(req, res, admission.peer)`）。
+ * 本插件的本地管理路由读写 `$DSH_HOME` 下的文件，只允许 owner Peer。
+ *
+ * 判定口径与 0.3 的 `@deepseek-ai/dsh-typert-protocol` 一致（`principal.kind`）；
+ * 这是**唯一实现**，`index.js` 从这里引入，避免两处各写一份而漂移。
+ *
+ * @param {{ principal?: { kind?: string } } | undefined} peer
+ * @returns {boolean}
+ */
+export function isOwnerPeer(peer) {
+  return peer?.principal?.kind === 'owner'
 }
 
 /**
@@ -549,6 +566,23 @@ export function renderRequirements(globalItems, sessionItems) {
 }
 
 /**
+ * 读取某会话的要求投影值。
+ *
+ * 0.3 起 `sessionProjections.stateOf(session, key)` 已弃用；`getProjections`
+ * 同步返回 `{ values, meta, error? }`。失败时才带 `error` 属性，且抛出值
+ * 可能为 falsy，因此用 `'error' in snapshot` 判断并保留旧的 throw 语义。
+ *
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {any} session
+ * @returns {any}
+ */
+function readProjectionState(ctx, session) {
+  const snapshot = ctx.sessionProjections.getProjections(session, [REQUIREMENTS_KEY])
+  if (snapshot && 'error' in snapshot) throw snapshot.error
+  return snapshot ? snapshot.values[REQUIREMENTS_KEY] : undefined
+}
+
+/**
  * 安装系统提示词 section 注入（S2）。无 agent / 两域都空时返回空串，
  * 不污染标题生成等无会话上下文的装配。
  *
@@ -566,7 +600,7 @@ export function installRequirementsSection(ctx, store) {
           const agent = context?.agent
           if (agent === undefined || agent === null) return ''
           const root = rootSessionOf(ctx, agent.session)
-          const state = root === undefined || root === null ? undefined : ctx.sessionProjections.stateOf(root, REQUIREMENTS_KEY)
+          const state = root === undefined || root === null ? undefined : readProjectionState(ctx, root)
           const global = store?.getItems?.() ?? []
           return renderRequirements(global, itemsOf(state))
         },
@@ -632,8 +666,8 @@ function liveSession(ctx, sessionId) {
 }
 
 /** 读取某会话当前要求状态；投影缺失时返回空清单。 */
-function stateOf(ctx, session) {
-  const state = ctx.sessionProjections.stateOf(session, REQUIREMENTS_KEY)
+function readRequirementsState(ctx, session) {
+  const state = readProjectionState(ctx, session)
   return state === undefined ? { items: [] } : state
 }
 
@@ -672,7 +706,12 @@ export function installRequirementsData(ctx, store) {
       console.error('[enkeep] webServer 不可用：要求清单写入路由未启用。')
       return undefined
     }
-    const handler = async (req, res) => {
+    const handler = async (req, res, peer) => {
+      // 0.3 的 WebServer 默认要求认证；这些路由读写本地要求文件，只允许 owner Peer。
+      if (!isOwnerPeer(peer)) {
+        sendJson(res, 403, { ok: false, error: 'owner peer required' })
+        return
+      }
       const url = new URL(req.url ?? '/', 'http://dsh')
       try {
         if (req.headers[ROUTE_HEADER] !== '1') {
@@ -746,7 +785,7 @@ export function installRequirementsData(ctx, store) {
             sendJson(res, 404, { ok: false, error: 'session not found' })
             return
           }
-          sendJson(res, 200, payloadOf(stateOf(ctx, session)))
+          sendJson(res, 200, payloadOf(readRequirementsState(ctx, session)))
           return
         }
         if (url.pathname === `${ROUTE_PREFIX}/apply`) {
@@ -785,7 +824,7 @@ export function installRequirementsData(ctx, store) {
             sendJson(res, 404, { ok: false, error: 'session not found' })
             return
           }
-          const state = stateOf(ctx, session)
+          const state = readRequirementsState(ctx, session)
           const result = validateChange(state, { action, id: parsed.id, text: parsed.text })
           if (result.ok === false) {
             sendJson(res, result.status, { ok: false, error: result.error })
@@ -801,7 +840,7 @@ export function installRequirementsData(ctx, store) {
             sendJson(res, 409, { ok: false, error: String(error?.message ?? error) })
             return
           }
-          sendJson(res, 200, payloadOf(stateOf(ctx, session)))
+          sendJson(res, 200, payloadOf(readRequirementsState(ctx, session)))
           return
         }
         sendJson(res, 404, { ok: false, error: 'not found' })
@@ -840,7 +879,7 @@ export async function installRequirementsTool(ctx, store) {
     apply: async () => ({ ok: false, status: 500, error: 'global requirements store unavailable' }),
   }
   const globalItems = () => globalStore.getItems().map((item) => ({ ...item, scope: 'global' }))
-  const sessionItems = (root) => itemsOf(stateOf(ctx, root)).map((item) => ({ ...item, scope: 'session' }))
+  const sessionItems = (root) => itemsOf(readRequirementsState(ctx, root)).map((item) => ({ ...item, scope: 'session' }))
   const snapshot = (root) => {
     const globals = globalItems()
     const sessions = sessionItems(root)
@@ -969,7 +1008,7 @@ export async function installRequirementsTool(ctx, store) {
             return { ok: true, action, scope, duplicate: result.duplicate === true, ...snapshot(root) }
           }
 
-          const before = stateOf(ctx, root)
+          const before = readRequirementsState(ctx, root)
           const result = validateChange(before, { action, id: args.id, text: args.text })
           if (result.ok === false) {
             return { ok: false, action, scope, error: result.error, ...snapshot(root) }

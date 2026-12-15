@@ -26,7 +26,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { installRequirements } from './requirements.js'
+import { installRequirements, isOwnerPeer } from './requirements.js'
 import { createStateStore, STATE_FILE } from './state.js'
 
 export const name = 'enkeep'
@@ -40,8 +40,8 @@ export const Config = Schema.object({
   // volatile + configForms 写入即时生效，宿主保留 raw config 供重启恢复。
   sidebarMode: Schema.union(['enkeep', 'official']).default('enkeep').volatile(),
   // 深色主题下的正文文字亮度：default=跟随 DSH（近白 #f9fafb）、
-  // soft=柔和（#cccccc，对齐 VS Code Dark Modern）、dim=更柔和（#b9b9b9）。
-  // 只影响本插件自己的表面（侧栏 + 技能查看器），浅色主题不受影响。
+  // soft=柔和（#e4e4e4）、dim=更柔和（#dcdcdc）。
+  // 只影响本插件自己的表面，浅色主题不受影响。
   // volatile：设置页改后即时生效，Client 用 --enkeep-fg 变量消费。
   darkTextTone: Schema.union(['default', 'soft', 'dim']).default('soft').volatile(),
   // 活动左栏：会话“更新于 N 小时内”的时间窗口（小时）。
@@ -50,15 +50,15 @@ export const Config = Schema.object({
   // 活动左栏最多显示的会话数（默认 20，1~200）。
   // volatile：设置页改后即时生效，无需重启 web。
   activityItemLimit: Schema.number().step(1).min(1).max(200).default(20).volatile(),
-  // 下区「当前对话的外派对话」列表独立上限（默认 10，1~200）。与 activityItemLimit
-  // 分离，避免调上区条数连带改变外派列表；默认 10 与列表高度 280px 匹配（无滚动条）。
-  dispatchItemLimit: Schema.number().step(1).min(1).max(200).default(10).volatile(),
   // 常用词入口：是否在 composer 显示常用词触发按钮。volatile 便于设置页即时切换。
   showCommonWords: Schema.boolean().default(true).volatile(),
   // 要求入口：是否在 composer 显示「要求」触发按钮。volatile：设置页即时生效。
   showRequirements: Schema.boolean().default(true).volatile(),
-  // composer dock 上的「排队发送 / 插话发送」双按钮。volatile：设置页即时生效。
-  showSendModeButtons: Schema.boolean().default(true).volatile(),
+  // 统计条搬家：是否把 composer 的统计行（turn/step、tokens、上下文%）钉到
+  // header 右侧。默认关闭 —— 该功能移动官方 DOM 并用运行时测量定位，而 0.3
+  // 给每个 slot outlet 套了 display:contents 锚点，测量结果不再可靠；关闭时
+  // 统计行留在 composer 原位。volatile：设置页即时生效。
+  statsInHeader: Schema.boolean().default(false).volatile(),
 })
 
 export function apply(ctx, config) {
@@ -69,11 +69,9 @@ export function apply(ctx, config) {
     const sidebarMode = config.sidebarMode.get()
     const hours = config.activityWindowHours.get()
     const itemLimit = config.activityItemLimit.get()
-    const dispatchLimit = config.dispatchItemLimit.get()
     const words = config.showCommonWords.get()
     const requirements = config.showRequirements.get()
-    const sendMode = config.showSendModeButtons.get()
-    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s dispatchItemLimit=%s showCommonWords=%s showRequirements=%s showSendModeButtons=%s', width, sidebarMode, hours, itemLimit, dispatchLimit, words, requirements, sendMode)
+    ctx.logger?.info('[enkeep] volatile config: chatWidth=%s sidebarMode=%s activityWindowHours=%s activityItemLimit=%s showCommonWords=%s showRequirements=%s', width, sidebarMode, hours, itemLimit, words, requirements)
   })
 
   installWordRoutes(ctx)
@@ -88,7 +86,7 @@ export function apply(ctx, config) {
 // Shared word library (server side)
 // ---------------------------------------------------------------------------
 
-/** 客户端必须携带的请求头；DSH 插件路由在鉴权门之外，跨域 fetch 无法自定义头，故以此挡住任意网页。 */
+/** 客户端必须携带的请求头；0.3 路由默认要求认证并额外限 owner Peer，此头只是防跨站的附加约束。 */
 const CLIENT_HEADER = 'x-dsh-enkeep-words'
 /** 与客户端一致的显示模式枚举。 */
 const MODES = ['all', 'global', 'current']
@@ -318,7 +316,11 @@ function installWordRoutes(ctx) {
       console.error('[enkeep] webServer 服务不可用：共享词库未启用，常用词退回浏览器本地存储。')
       return undefined
     }
-    const handler = async (req, res) => {
+    const handler = async (req, res, peer) => {
+      if (!isOwnerPeer(peer)) {
+        sendJson(res, 403, { ok: false, error: 'owner peer required' })
+        return
+      }
       const url = new URL(req.url ?? '/', 'http://dsh')
       if (url.pathname === '/dsh-enkeep-words/state') {
         await handleState(req, res, url)
@@ -340,7 +342,7 @@ function installWordRoutes(ctx) {
 // Schema, normalization and atomic writes live in `state.js`; this section only
 // owns the HTTP surface.
 
-/** Client header for the state route (same auth-gate model as the word route). */
+/** Client header for the state route (same owner-only model as the word route). */
 const STATE_HEADER = 'x-dsh-enkeep-state'
 /** Body ceiling for the pinned payload: 500 ids are far below this. */
 const STATE_MAX_BODY = 256_000
@@ -439,7 +441,11 @@ function installStateRoutes(ctx) {
       // Keep one logger shape for both halves; console keeps the binding intact.
       logger: { warn: (message) => console.warn(message) },
     })
-    const handler = async (req, res) => {
+    const handler = async (req, res, peer) => {
+      if (!isOwnerPeer(peer)) {
+        sendJson(res, 403, { ok: false, error: 'owner peer required' })
+        return
+      }
       const url = new URL(req.url ?? '/', 'http://dsh')
       if (url.pathname === '/dsh-enkeep-state/pinned') {
         const method = req.method ?? 'GET'
@@ -469,7 +475,7 @@ function installStateRoutes(ctx) {
 // the provider hides/refuses is a silent no-op — the same trap skill-picker hit
 // in its issue #10, so every filter rule below is load-bearing.
 
-/** Client header for the skill route (same auth-gate model as the word route). */
+/** Client header for the skill route (same owner-only model as the word route). */
 const SKILL_HEADER = 'x-dsh-enkeep-skills'
 const SKILL_ENTRY = 'SKILL.md'
 /** Frontmatter keys the official provider rejects outright. */
@@ -778,7 +784,11 @@ function installSkillRoutes(ctx) {
       console.error('[enkeep] webServer 服务不可用：技能快捷插入未启用。')
       return undefined
     }
-    const handler = async (req, res) => {
+    const handler = async (req, res, peer) => {
+      if (!isOwnerPeer(peer)) {
+        sendJson(res, 403, { ok: false, error: 'owner peer required' })
+        return
+      }
       const url = new URL(req.url ?? '/', 'http://dsh')
       try {
         if (url.pathname === '/dsh-enkeep-skills') { await handleSkills(req, res, url); return }
