@@ -176,6 +176,7 @@ window.__ModuleLoader__.load({
       '[data-conversation-content]{',
       '--dsh-chat-content-width:clamp(640px,calc(var(--dsh-conversation-column-width,100%) - 64px),100%)!important;',
       '--dsh-composer-card-max-width:var(--dsh-chat-content-width)!important;',
+      '--dsh-composer-dock-inset:0px!important;',
       '}',
     ].join('\n')
     const WIDE_STYLE_ID = 'enkeep-wide'
