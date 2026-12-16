@@ -622,7 +622,12 @@ window.__ModuleLoader__.load({
       // .dsh-gpc (git chip). Width matches the composer input card.
       '[data-enkeep-lastprompt]{',
       'position:relative;display:flex;justify-content:flex-start;',
-      'box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width, 800px);',
+      // 抵消官方 .uV2eYG_root 的 `padding:0 16px 4px`：条若按根宽 100% 铺满，
+      // 窄面板下会比内缩的 composer 卡片左右各突出 16px（x=0 vs 卡片 x=16）。
+      // 用 width:calc(100% - 32px) 直接取卡片可用宽，padding 保持 0——
+      // 实测 400/500/640/900/1600 五种宽度下与卡片及统计 dock 左右严丝合缝；
+      // 若改用 padding:0 16px，宽窗口下条的内层会反比卡片窄 16px（已验证否决）。
+      'box-sizing:border-box;width:calc(100% - 32px);max-width:var(--dsh-composer-card-max-width, 800px);',
       'margin:0 auto -2px;padding:0;pointer-events:auto;',
       '}',
       '[data-enkeep-lastprompt-inner]{',
