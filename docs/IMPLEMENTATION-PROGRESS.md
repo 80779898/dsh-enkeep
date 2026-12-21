@@ -627,4 +627,57 @@
   - tarball `vendor/install-20261211-163557/dsh-enkeep-0.1.0.tgz`，425,500 B，SHA256 `FEAC40A2…98E162`。
   - 备份 `profiles/web/.backups/20261211-163552/`。
   - 安装副本 `requirements.js/index.js/client.js/state.js` 与源码 SHA256 全部一致；`cordis.patch.yml` 仍为 `E207D2D9…46632`；`dsh --profile web --dump-config` exit 0。
-  - 运行中的 web 仍为 PID `29428`；本次只更新包内文档与安装路径，代码与已通过 live smoke 的构建一致，无需为本次安装重启。
+- 运行中的 web 仍为 PID `29428`；本次只更新包内文档与安装路径，代码与已通过 live smoke 的构建一致，无需为本次安装重启。
+
+## 修订四十三：要求清单「带到新对话 / 复制到全局」（实现、联调、复审、安装）
+
+- 触发：按 `docs/REQUIREMENTS-TRANSFER-PLAN.md` 实现当前对话要求的两种迁移动作；计划首轮审核不通过后修正并复核通过。
+- 改动范围：`requirements.js`、`client.js`、新增 `test/requirements-carry.test.mjs`，以及计划/说明/进度文档；不改要求事件类型、全局文件格式、系统提示词 section 逻辑与模型工具动作。
+- Host（`requirements.js`）：
+  - 新增并导出 `buildCarryPlan()`、`buildAddEvents()`、`appendRequirementEvents()`、`handleCarryRequest()`；`buildAddEvents()` 在逐条更新的中间状态上校验累计上限。
+  - `createGlobalStore().addMany()` 在既有串行写队列内执行：全部校验通过后单次写文件、rev 只增一次；全部重复不写；任一条超限整批失败且旧数据不变。
+  - 新增 `POST /dsh-enkeep-requirements/carry`（owner Peer + `x-dsh-enkeep-requirements: 1`）。`new-session` 预检后创建空白会话并追加事件；`global` 调用 `addMany()` 并按队列内实际结果返回 `copied/skipped`。
+  - 目标落位：先匹配包含来源会话的工作区，再匹配 `path` 等于来源 `header.cwd` 的工作区，仍无才回退 `cwd`；preset 通过 `agentPresets.presetForSession(source)` 读取，服务缺失才回退 `header.agentPreset`。来源必须为存活根会话且来源要求非空；目标非空拒绝；追加失败 best-effort 移除已追加条目并返回含目标 id 的错误。
+- Client（`client.js`）：
+  - 「当前对话」页签新增 `带到新对话（N）` 与 `复制到全局（N）`，带稳定 `data-enkeep-requirements-carry` 标记；无当前要求、加载中、全局不可用或读取失败时禁用对应按钮。
+  - 严格 `openSession` 回调：缺失/抛错返回明确失败；打开前刷新会话目录，遇 `unknown session` 最多重试 3 次、每次 100ms；最终失败保留浮层并报含目标 id 的错误。新会话成功后才关闭浮层并 toast；全局复制保留浮层、更新列表并发送既有 `BroadcastChannel` 通知。
+  - 成功/失败文案为 `已创建新对话：复制 N 条，跳过 M 条`、`已复制 N 条到全局，跳过 M 条`；toast 为独立 body 节点，`textContent` 写入，自动移除并在插件卸载时清理。
+  - 待处理期间禁用按钮与编辑/添加输入；补充全局列表未加载时禁用复制到全局。
+- 离线验证：
+  - `node --test test/requirements-carry.test.mjs test/requirements-section.test.mjs`：28 项全过（新增 16 项、既有 12 项）。
+  - `node --check requirements.js`、`node --check client.js`、`git diff --check` 通过。
+  - 新增测试覆盖：规划顺序/去重、累计上限、追加清理、全局批量原子写与串行化、路由成功/失败/权限/根会话/预检/目标非空、按 cwd 匹配工作区等。
+- live smoke（同一 profile/DSH_HOME 的临时第二个 Web 实例，端口 5987，不影响当前 3080）：
+  - 创建临时来源/目标会话并写入测试要求；`new-session` 实际复制 2 条、跳过 0 条，来源保持 2 条、目标得到 2 条；向目标发送 prompt 后 `session/wait` 返回 idle，`session/events` 的 `system/message` 包含两条测试要求，且目标产生 `plugin:enkeep/requirements-add` 事件。
+  - `global` 实际复制 2 条，再次调用返回复制 0/跳过 2；全局随后恢复为原有 3 条，原有要求 id 不变。
+  - 浏览器 DOM 验收：要求浮层显示两个按钮（各 2 条、可用）；点击「带到新对话」后 toast 出现、浮层关闭并进入新空白对话，再次打开浮层可见复制来的 2 条；点击「复制到全局」后 toast 出现、全局列表更新。临时工作区、临时会话/projcache、Edge 配置目录和脚本全部清理。
+- 复审发现并修正：
+  - live UI 发现来源会话只有 `cwd`、不在工作区成员表时，若存在同路径工作区仍会创建孤儿目标会话；已改为先按工作区 `path` 匹配来源 `cwd`，并补单测。真实工作区路径（来源属于工作区）的 UI 流程通过。
+  - 补全 pending 期间编辑按钮/输入禁用、未加载全局列表时禁用复制到全局。
+- 安装：备份 `profiles/web/.backups/20261221-121812/`；新 tarball 见「修订四十四」的最终安装记录。当前运行中的 3080 Web 仍是安装前的旧进程，需重启后加载本次 Host/Client 更新；临时 5987 实例已停止。
+
+## 修订四十四：要求清单迁移功能最终打包安装与验收（2026-12-21）
+
+- 最终 tarball：`vendor/install-20261221-121828/dsh-enkeep-0.3.2.tgz`（457,496 B；SHA256 `CE867E9E34B4B0676DF17DA6FBAFA8E28157988FB0C4FDEDE6EC81D1E13F429E`）；未覆盖旧 tarball。
+- 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261221-121828/dsh-enkeep-0.3.2.tgz` exit 0；安装副本 `requirements.js/client.js/index.js/state.js` 与源码 SHA256 全部一致；`cordis.patch.yml` SHA256 `1A861EAE1F6E9CB0BF7372D55FD250804F4274E23ABA384DD07283712947ABBA` 未变；`dsh --profile web --dump-config` exit 0。
+- 最终安装副本的定向 live smoke（临时第二个 Web 实例，端口 5856）：创建临时工作区（不加入来源会话）、来源会话仅带同路径 `cwd`，写入 1 条要求后调用 `/carry`；返回 `copied=1`，目标要求正确，并在工作区表的 `sessionIds` 中确认目标会话已加入该工作区；随后删除临时工作区。
+- 清理：最终定向测试的 6 个临时会话目录与 projcache 已删除；3 个临时工作区目录已删除；`workspace.json` 中无临时工作区引用；全局要求恢复为原有 3 条（`g-mxiqhmb6-3zlp`、`g-mxiqm6ok-1jhb`、`g-mxpkqfno-sh6x`），无测试文本；临时 Web 实例与脚本目录已清理。
+- 当前 3080 Web 进程仍运行旧构建；本次不重启用户宿主会话。重启 Web 后加载已安装的 Host/Client 代码即可使用新按钮与 `/carry` 路由。
+
+## 修订四十五：复审问题修复与回归（2026-12-21）
+
+- 触发：对修订四十三/四十四进行复审，结论为「修复后通过」，发现创建会话错误详情的真实字段读取、`/carry` 路由级测试缺口，以及全局复制提示未说明跳过原因。
+- Host：`handleCarryRequest()` 创建会话失败时优先读取 `error.details.sessionId`（DSH `RemoteError` 的实际结构），并保留 `error.data` / `error.sessionId` 兼容分支。
+- Client：`carryToNew()` 仅在错误 message 未包含目标会话 id 时追加「（新对话 id）」；全局复制提示改为「已复制 N 条到全局，跳过 M 条（重复或全局已有）」。
+- 测试：新增 4 项 `/carry` 路由级测试，覆盖 owner/header 鉴权、方法/413/JSON 校验、global 成功转发与计数、`RemoteError.details` 目标 id 返回；测试总数 28 → 32。
+- 离线验证：`node --test test/requirements-carry.test.mjs test/requirements-section.test.mjs` 32/32；`node --check requirements.js`、`node --check client.js`、`git diff --check` 通过。
+- 最终安装与打包记录见「修订四十六」。
+
+## 修订四十六：复审修复后的打包安装（2026-12-21）
+
+- 最终 tarball：`vendor/install-20261221-131810/dsh-enkeep-0.3.2.tgz`（458,768 B；SHA256 `9F8961E92173A9CBD7011EC067EC0A7D2924B3D88BBB2D3B52CD3CE434A73BD7`）；未覆盖旧 tarball。
+- 备份：`C:\Users\mason\.dsh\profiles\web\.backups\20261221-131810\`（`package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`node_modules/dsh-enkeep`）。
+- 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261221-131810/dsh-enkeep-0.3.2.tgz` exit 0；安装副本 `requirements.js/client.js/index.js/state.js` 与源码 SHA256 全部一致；`cordis.patch.yml` SHA256 仍为 `1A861EAE1F6E9CB0BF7372D55FD250804F4274E23ABA384DD07283712947ABBA`；`dsh --profile web --dump-config` exit 0；profile 的 `dsh-enkeep` 依赖指向新 tarball。
+- 测试：复审修复后 `node --test test/requirements-carry.test.mjs test/requirements-section.test.mjs` 32/32；语法检查与 `git diff --check` 通过。
+- 本次修复未重跑浏览器 DOM；客户端改动限于错误中的目标 id 去重与全局复制 toast 文案，字段提取由新增 `/carry` 路由级测试覆盖。
+- 当前 3080 Web 进程仍为 PID `12188`（启动于 09:52 的旧构建）；未擅自重启用户宿主会话。重启后加载本次安装的代码，再刷新页面复核按钮、toast 与新会话打开流程。

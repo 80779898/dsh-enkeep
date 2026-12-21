@@ -22,7 +22,9 @@ It is a plugin **bundle** for DSH 0.3.
   mode, because it positions official DOM by measurement.
   the common-words / prompt / skill entry points.
 - **Persistent requirements** — a conversation-scoped projection and a global
-  list, editable from the composer and via the `requirement` model tool.
+  list, editable from the composer and via the `requirement` model tool;
+  carry the current conversation's requirements into a new conversation or
+  copy them to the global list with duplicate skipping.
 - **Dark-text tone** — `default`, `soft`, and `dim` text colour levels for the
   plugin's own surfaces; light mode is unchanged.
 - **Optional integrations** — git-panel split handle and Mermaid diagram fit

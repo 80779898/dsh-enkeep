@@ -710,6 +710,12 @@ window.__ModuleLoader__.load({
       '.ekeep-req-confirm:disabled{opacity:.5;cursor:default}',
       '.ekeep-req-error{padding:2px 4px;font-size:12px;color:var(--dsw-alias-state-danger-primary,#d9534f)}',
       '.ekeep-req-note{padding:2px 6px 4px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption)}',
+      '.ekeep-req-carryRow{display:flex;align-items:center;gap:6px;padding:4px 2px;flex:none}',
+      '.ekeep-req-carryBtn{flex:1 1 0;min-width:0;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap;cursor:pointer;overflow:hidden;text-overflow:ellipsis}',
+      '.ekeep-req-carryBtnPrimary{border-color:var(--dsw-alias-border-l3);background:var(--dsw-alias-interactive-bg-hover);color:var(--enkeep-fg, var(--dsw-alias-label-primary));font-weight:500}',
+      '.ekeep-req-carryBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--enkeep-fg, var(--dsw-alias-label-primary))}',
+      '.ekeep-req-carryBtn:disabled{opacity:.45;cursor:default}',
+      '.ekeep-req-toast{position:fixed;left:50%;bottom:24px;z-index:80;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));box-sizing:border-box;padding:8px 14px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-shadow-lv3);color:var(--enkeep-fg, var(--dsw-alias-label-primary));font-size:12px;line-height:18px;text-align:center;pointer-events:none}',
     ].join('\n')
 
 
@@ -1983,7 +1989,39 @@ window.__ModuleLoader__.load({
       return requirementsChannel
     }
 
-    function RequirementsButton({ sessionId, useProjection }) {
+    let requirementsToastNode = null
+    let requirementsToastTimer = null
+
+    function clearRequirementsToast() {
+      if (requirementsToastTimer != null) {
+        clearTimeout(requirementsToastTimer)
+        requirementsToastTimer = null
+      }
+      if (requirementsToastNode != null) {
+        try { requirementsToastNode.remove() } catch (error) { /* already detached */ }
+        requirementsToastNode = null
+      }
+    }
+
+    function showRequirementsToast(message) {
+      if (typeof document === 'undefined' || typeof message !== 'string' || message === '') return
+      clearRequirementsToast()
+      const node = document.createElement('div')
+      node.className = 'ekeep-req-toast'
+      node.setAttribute('data-enkeep-requirements-toast', '')
+      node.textContent = message
+      document.body.appendChild(node)
+      requirementsToastNode = node
+      requirementsToastTimer = setTimeout(() => {
+        requirementsToastTimer = null
+        if (requirementsToastNode === node) {
+          requirementsToastNode = null
+          try { node.remove() } catch (error) { /* already detached */ }
+        }
+      }, 3200)
+    }
+
+    function RequirementsButton({ sessionId, useProjection, openSession }) {
       const [open, setOpen] = React.useState(false)
       const [tab, setTab] = React.useState('session')
       const projection = typeof useProjection === 'function' ? useProjection('enkeep-requirements') : undefined
@@ -2001,6 +2039,7 @@ window.__ModuleLoader__.load({
       const [editingId, setEditingId] = React.useState(null)
       const [editText, setEditText] = React.useState('')
       const [pending, setPending] = React.useState(false)
+      const [pendingAction, setPendingAction] = React.useState('')
       const pendingRef = React.useRef(false)
       const [error, setError] = React.useState('')
       const errorTimer = React.useRef(null)
@@ -2163,6 +2202,7 @@ window.__ModuleLoader__.load({
         if (pendingRef.current) return
         pendingRef.current = true
         setPending(true)
+        setPendingAction(scope === 'global' ? 'global-apply' : 'session-apply')
         try {
           const global = scope === 'global'
           const response = await fetch(global ? '/dsh-enkeep-requirements/global/apply' : '/dsh-enkeep-requirements/apply', {
@@ -2195,6 +2235,87 @@ window.__ModuleLoader__.load({
         } finally {
           pendingRef.current = false
           setPending(false)
+          setPendingAction('')
+        }
+      }
+
+      const carryToNew = async () => {
+        if (pendingRef.current || sessionItems.length === 0) return
+        pendingRef.current = true
+        setPending(true)
+        setPendingAction('carry')
+        setError('')
+        let data = null
+        try {
+          const response = await fetch('/dsh-enkeep-requirements/carry', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-dsh-enkeep-requirements': '1',
+            },
+            body: JSON.stringify({ sourceSessionId: sessionId, mode: 'new-session' }),
+          })
+          try { data = await response.json() } catch (err) { data = null }
+          if (!response.ok || data === null || data.ok !== true) {
+            const message = data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`
+            const sessionId = data !== null && typeof data.sessionId === 'string' ? data.sessionId : ''
+            const target = sessionId !== '' && !message.includes(sessionId)
+              ? `（新对话 ${sessionId}）`
+              : ''
+            throw new Error(`${message}${target}`)
+          }
+          if (typeof data.sessionId !== 'string' || data.sessionId === '') {
+            throw new Error('服务器未返回新对话 id')
+          }
+          if (typeof openSession !== 'function') {
+            throw new Error(`已创建新对话 ${data.sessionId}，但会话界面回调不可用`)
+          }
+          const opened = await openSession(data.sessionId)
+          if (opened === false || (opened !== null && typeof opened === 'object' && opened.ok === false)) {
+            throw new Error(opened !== null && typeof opened === 'object' && typeof opened.error === 'string'
+              ? opened.error
+              : `已创建新对话 ${data.sessionId}，但无法打开`)
+          }
+          setOpen(false)
+          showRequirementsToast(`已创建新对话：复制 ${data.copied ?? 0} 条，跳过 ${data.skipped ?? 0} 条`)
+        } catch (err) {
+          showError(String(err && err.message ? err.message : err))
+        } finally {
+          pendingRef.current = false
+          setPending(false)
+          setPendingAction('')
+        }
+      }
+
+      const copyToGlobal = async () => {
+        if (pendingRef.current || sessionItems.length === 0) return
+        pendingRef.current = true
+        setPending(true)
+        setPendingAction('copy-global')
+        setError('')
+        try {
+          const response = await fetch('/dsh-enkeep-requirements/carry', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-dsh-enkeep-requirements': '1',
+            },
+            body: JSON.stringify({ sourceSessionId: sessionId, mode: 'global' }),
+          })
+          let data = null
+          try { data = await response.json() } catch (err) { data = null }
+          if (!response.ok || data === null || data.ok !== true) {
+            throw new Error(data !== null && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`)
+          }
+          setGlobalItems(Array.isArray(data.items) ? data.items : [])
+          try { requirementsBroadcast()?.postMessage({ type: 'changed' }) } catch (err) { /* best-effort */ }
+          showRequirementsToast(`已复制 ${data.copied ?? 0} 条到全局，跳过 ${data.skipped ?? 0} 条（重复或全局已有）`)
+        } catch (err) {
+          showError(String(err && err.message ? err.message : err))
+        } finally {
+          pendingRef.current = false
+          setPending(false)
+          setPendingAction('')
         }
       }
 
@@ -2271,6 +2392,7 @@ window.__ModuleLoader__.load({
               'data-enkeep-requirements-action': '',
               type: 'button',
               title: '编辑这条要求',
+              disabled: pending || !canEdit,
               onClick: () => {
                 setEditingId(item.id)
                 setEditText(item.text)
@@ -2296,7 +2418,35 @@ window.__ModuleLoader__.load({
           : globalLoading
             ? '读取中…'
             : '全局要求对所有对话生效；工具中仅根会话可改。'
-      const note = tab === 'global' ? globalNote : '当前对话的要求只在本次对话生效。'
+      const note = tab === 'global' ? globalNote : '当前对话的要求只在本次对话生效；可带到新对话或复制到全局。'
+      const carryDisabled = pending || sessionItems.length === 0
+      const copyGlobalDisabled = pending || sessionItems.length === 0 || globalItems === null || globalUnavailable || globalLoading || globalError !== ''
+      const copyGlobalTitle = globalUnavailable
+        ? '全局要求不可用'
+        : globalLoading || globalItems === null
+          ? '全局要求读取中…'
+          : globalError !== ''
+            ? '全局要求读取失败'
+            : '把当前对话的要求复制到全局'
+      const carryRow = tab === 'session'
+        ? h('div', { className: 'ekeep-req-carryRow', 'data-enkeep-requirements-carry-row': '' },
+          h('button', {
+            className: 'ekeep-req-carryBtn ekeep-req-carryBtnPrimary',
+            'data-enkeep-requirements-carry': 'new-session',
+            type: 'button',
+            title: carryDisabled ? '当前对话没有要求' : '创建空白新对话，并复制当前对话的要求',
+            disabled: carryDisabled,
+            onClick: carryToNew,
+          }, pendingAction === 'carry' ? '正在创建…' : `带到新对话（${sessionItems.length}）`),
+          h('button', {
+            className: 'ekeep-req-carryBtn',
+            'data-enkeep-requirements-carry': 'global',
+            type: 'button',
+            title: copyGlobalTitle,
+            disabled: copyGlobalDisabled,
+            onClick: copyToGlobal,
+          }, pendingAction === 'copy-global' ? '正在复制…' : `复制到全局（${sessionItems.length}）`))
+        : null
       const listBody = tab === 'global' && (globalItems === null || globalLoading)
         ? h('div', { className: 'ekeep-req-empty' }, '读取中…')
         : tab === 'global' && globalUnavailable
@@ -2353,6 +2503,7 @@ window.__ModuleLoader__.load({
                 ? h('button', { className: 'ekeep-req-action', type: 'button', onClick: loadGlobal }, '重试')
                 : null),
             listBody,
+            carryRow,
             h('div', { className: 'ekeep-req-addRow' },
               h('input', {
                 className: 'ekeep-req-input',
@@ -2360,7 +2511,7 @@ window.__ModuleLoader__.load({
                 'data-enkeep-requirements-addinput': '',
                 value: newText,
                 maxLength: 200,
-                disabled: !canEdit,
+                disabled: pending || !canEdit,
                 placeholder: tab === 'global' ? '添加一条全局要求，回车保存…' : '添加一条要求，回车保存…',
                 'aria-label': tab === 'global' ? '添加全局要求' : '添加要求',
                 onChange: (event) => setNewText(event.target.value),
@@ -5228,6 +5379,32 @@ window.__ModuleLoader__.load({
           const stopStyle = installRequirementsStyle()
           const reqForm = ctx.configForms && typeof ctx.configForms.get === 'function'
             ? ctx.configForms.get(NAMESPACE) : undefined
+          const openSession = async (targetSessionId) => {
+            const uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+            if (!uiWorkspace || typeof uiWorkspace.openSession !== 'function') {
+              return { ok: false, error: `已创建新对话 ${targetSessionId}，但会话界面服务不可用` }
+            }
+            const sessions = ctx.sessions ?? (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined)
+            try {
+              if (sessions && typeof sessions.refresh === 'function') await sessions.refresh()
+            } catch (error) { /* best-effort: openSession retry below still runs */ }
+            let lastError
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+              try {
+                uiWorkspace.openSession(targetSessionId)
+                return { ok: true }
+              } catch (error) {
+                lastError = error
+                const message = String(error?.message ?? error)
+                if (!/unknown session/i.test(message) || attempt === 3) break
+                await new Promise((resolve) => setTimeout(resolve, 100))
+              }
+            }
+            return {
+              ok: false,
+              error: `已创建新对话 ${targetSessionId}，但无法打开：${String(lastError?.message ?? lastError ?? '未知错误')}`,
+            }
+          }
           let stopButton = null
           const sync = () => {
             const want = reqForm === undefined
@@ -5241,6 +5418,7 @@ window.__ModuleLoader__.load({
               }, (props) => h(RequirementsButton, {
                 sessionId: props.sessionId,
                 useProjection: props.useProjection,
+                openSession,
               })))
             } else if (!want && stopButton !== null) {
               const stop = stopButton
@@ -5253,6 +5431,7 @@ window.__ModuleLoader__.load({
           return () => {
             if (typeof stopSub === 'function') stopSub()
             if (typeof stopButton === 'function') stopButton()
+            clearRequirementsToast()
             stopStyle()
           }
         }, 'enkeep: requirements button')

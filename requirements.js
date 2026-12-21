@@ -261,6 +261,66 @@ export function validateChange(state, change, options = {}) {
 }
 
 /**
+ * 把来源会话要求整理成可复制的文本计划。
+ *
+ * 只做来源规范化/去重和全局重复过滤，不生成 id、不检查累计上限；
+ * 上限必须由调用方在逐步更新的中间状态上用 validateChange() 校验。
+ *
+ * @param {Array<{text:string}>} sourceItems
+ * @param {Array<{text:string}>} [globalItems]
+ * @returns {{texts: string[], skipped: number}}
+ */
+export function buildCarryPlan(sourceItems, globalItems) {
+  const globalTexts = new Set(
+    (Array.isArray(globalItems) ? globalItems : [])
+      .map((item) => normalizeText(item?.text))
+      .filter((text) => text !== ''),
+  )
+  const seen = new Set()
+  const texts = []
+  let skipped = 0
+  for (const item of Array.isArray(sourceItems) ? sourceItems : []) {
+    const text = normalizeText(item?.text)
+    if (text === '' || seen.has(text) || globalTexts.has(text)) {
+      skipped += 1
+      continue
+    }
+    seen.add(text)
+    texts.push(text)
+  }
+  return { texts, skipped }
+}
+
+/**
+ * 在目标状态上逐条预检 add，并生成事件。
+ *
+ * 必须把每条事件的数据写入中间状态后再校验下一条，否则跨条目的
+ * MAX_ITEMS / MAX_TOTAL_CHARS 累计上限会被漏掉，进而让下一次加载
+ * 在 normalizeGlobalFile() 处静默截断。
+ *
+ * @param {{items: Array<{id:string,text:string,createdAt:number}>}|undefined} state
+ * @param {string[]} texts
+ * @param {string} [idPrefix]
+ * @returns {{ok:true, events: Array<{type:string,data:any}>, skipped:number, state:{items:Array<{id:string,text:string,createdAt:number}>}} | {ok:false, status:number, error:string}}
+ */
+export function buildAddEvents(state, texts, idPrefix = SESSION_ID_PREFIX) {
+  let working = { items: [...itemsOf(state)] }
+  const events = []
+  let skipped = 0
+  for (const raw of Array.isArray(texts) ? texts : []) {
+    const result = validateChange(working, { action: 'add', text: raw }, { idPrefix })
+    if (result.ok === false) return result
+    if (result.event === null) {
+      skipped += 1
+      continue
+    }
+    events.push(result.event)
+    working = { items: [...working.items, result.event.data] }
+  }
+  return { ok: true, events, skipped, state: working }
+}
+
+/**
  * 归一化事件类型：把新旧两种命名都映射到当前常量。
  *
  * 旧日志里存在修复前写入的 `enkeep/requirements-*`（无 `ignorable` 标记，
@@ -390,6 +450,45 @@ async function appendRequirementRecord(session, event) {
   }
 }
 
+/**
+ * 把预检好的 add 事件写入目标会话。
+ *
+ * 写入失败时对已成功写入的条目做 best-effort remove，避免目标会话留下
+ * “部分要求”；清理失败也不能把错误吞掉。测试可注入 appendRecord。
+ *
+ * @param {any} session
+ * @param {Array<{type:string,data:any}>} events
+ * @param {(session: any, event: {type:string,data:any}) => Promise<void>} [appendRecord]
+ * @returns {Promise<{ok:true, appended:number} | {ok:false, status:number, error:string}>}
+ */
+export async function appendRequirementEvents(session, events, appendRecord = appendRequirementRecord) {
+  const list = Array.isArray(events) ? events : []
+  const added = []
+  try {
+    for (const event of list) {
+      await appendRecord(session, event)
+      added.push(event)
+    }
+    return { ok: true, appended: added.length }
+  } catch (error) {
+    for (const event of added.reverse()) {
+      try {
+        await appendRecord(session, {
+          type: EVENT_REMOVE,
+          data: { id: event?.data?.id },
+        })
+      } catch {
+        // best-effort cleanup: the failure below remains the reported result
+      }
+    }
+    return {
+      ok: false,
+      status: 500,
+      error: String(error?.message ?? error),
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 全局域：$DSH_HOME/dsh-enkeep-requirements.json
 // ---------------------------------------------------------------------------
@@ -511,7 +610,34 @@ export function createGlobalStore(options = {}) {
     return run
   }
 
-  return { file, getState: () => state, getItems: () => state.items, apply }
+  /**
+   * 批量新增全局要求：在串行队列内基于当前状态逐条累计校验，全部通过后
+   * 只写一次文件；任何一条超限/非法都不写，全部重复也不写、不增 rev。
+   */
+  const addMany = (texts) => {
+    const list = Array.isArray(texts) ? texts : []
+    const run = queue.then(async () => {
+      const current = state
+      const plan = buildAddEvents(current, list, GLOBAL_ID_PREFIX)
+      if (plan.ok === false) return plan
+      if (plan.events.length === 0) {
+        return { ok: true, copied: 0, skipped: plan.skipped, state: current }
+      }
+      const next = {
+        version: GLOBAL_FILE_VERSION,
+        rev: current.rev + 1,
+        updatedAt: Date.now(),
+        items: plan.state.items,
+      }
+      await writeNow(next)
+      state = next
+      return { ok: true, copied: plan.events.length, skipped: plan.skipped, state: next }
+    })
+    queue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  return { file, getState: () => state, getItems: () => state.items, apply, addMany }
 }
 
 
@@ -677,6 +803,185 @@ function payloadOf(state) {
 }
 
 /**
+ * 处理「带到新对话 / 复制到全局」请求。路由只负责鉴权、解析和响应；
+ * 这里保留可注入依赖，便于在不启动 DSH 的情况下做单元测试。
+ *
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {ReturnType<typeof createGlobalStore>} globalStore
+ * @param {{sourceSessionId?: unknown, mode?: unknown}} parsed
+ * @param {{sessionController?: any, workspaceRegistry?: any, agentPresets?: any, append?: Function}} [deps]
+ * @returns {Promise<{status:number, payload:object}>}
+ */
+export async function handleCarryRequest(ctx, globalStore, parsed, deps = {}) {
+  const sourceSessionId = typeof parsed?.sourceSessionId === 'string' ? parsed.sourceSessionId : ''
+  if (!SESSION_ID.test(sourceSessionId)) {
+    return { status: 400, payload: { ok: false, error: 'invalid sourceSessionId' } }
+  }
+  const mode = parsed?.mode
+  if (mode !== 'new-session' && mode !== 'global') {
+    return { status: 400, payload: { ok: false, error: 'mode must be new-session or global' } }
+  }
+
+  const source = liveSession(ctx, sourceSessionId)
+  if (source === undefined) {
+    return { status: 404, payload: { ok: false, error: 'session not found' } }
+  }
+  const root = rootSessionOf(ctx, source)
+  if (root !== source || source?.header?.origin === 'subagent') {
+    return { status: 400, payload: { ok: false, error: 'source session must be a root conversation' } }
+  }
+  const sourceItems = itemsOf(readRequirementsState(ctx, source))
+  if (sourceItems.length === 0) {
+    return { status: 409, payload: { ok: false, error: 'no session requirements to carry' } }
+  }
+
+  const getService = (name) => {
+    if (Object.prototype.hasOwnProperty.call(deps, name)) return deps[name]
+    return typeof ctx?.get === 'function' ? ctx.get(name) : undefined
+  }
+
+  if (mode === 'global') {
+    if (typeof globalStore?.addMany !== 'function') {
+      return { status: 501, payload: { ok: false, error: 'global requirements batch add unavailable' } }
+    }
+    // 只做来源去重；全局重复项交给 addMany 在串行队列内按实际状态判断，
+    // 这样并发 apply() 不会让 counted skipped 与真实结果漂移。
+    const sourcePlan = buildCarryPlan(sourceItems, [])
+    let result
+    try {
+      result = await globalStore.addMany(sourcePlan.texts)
+    } catch (error) {
+      return { status: 500, payload: { ok: false, error: String(error?.message ?? error) } }
+    }
+    if (result?.ok === false) {
+      return { status: result.status ?? 409, payload: { ok: false, error: result.error ?? 'global copy failed' } }
+    }
+    const state = result?.state ?? globalStore.getState()
+    const items = itemsOf(state)
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        mode: 'global',
+        copied: result?.copied ?? 0,
+        skipped: sourcePlan.skipped + (result?.skipped ?? 0),
+        items,
+        count: items.length,
+        rev: state?.rev,
+        updatedAt: state?.updatedAt,
+      },
+    }
+  }
+
+  const carry = buildCarryPlan(sourceItems, globalStore?.getItems?.() ?? [])
+  const addPlan = buildAddEvents({ items: [] }, carry.texts)
+  if (addPlan.ok === false) {
+    return { status: addPlan.status ?? 409, payload: { ok: false, error: addPlan.error } }
+  }
+
+  const sessionController = getService('sessionController')
+  if (sessionController === undefined || typeof sessionController.create !== 'function') {
+    return { status: 501, payload: { ok: false, error: 'session creation unavailable' } }
+  }
+
+  const workspaceRegistry = getService('workspaceRegistry')
+  const workspaces = workspaceRegistry !== undefined && typeof workspaceRegistry.list === 'function'
+    ? workspaceRegistry.list()
+    : []
+  let workspace
+  if (Array.isArray(workspaces)) {
+    workspace = workspaces.find((item) => Array.isArray(item?.sessionIds) && item.sessionIds.includes(source.id))
+    const cwdKey = (value) => (typeof value === 'string'
+      ? value.replace(/\\/g, '/').replace(/\/+$/, '')
+      : '')
+    const sourceCwdKey = cwdKey(source?.header?.cwd)
+    if (workspace === undefined && sourceCwdKey !== '') {
+      workspace = workspaces.find((item) => cwdKey(item?.path) === sourceCwdKey)
+    }
+  }
+
+  const request = {}
+  if (workspace !== undefined) request.workspaceId = workspace.id
+  else if (typeof source?.header?.cwd === 'string' && source.header.cwd !== '') request.cwd = source.header.cwd
+  else return { status: 409, payload: { ok: false, error: 'cannot determine target workspace or cwd' } }
+
+  const agentPresets = getService('agentPresets')
+  let preset
+  if (agentPresets !== undefined && typeof agentPresets.presetForSession === 'function') {
+    const current = agentPresets.presetForSession(source)
+    if (typeof current === 'string' && current !== '') preset = current
+  } else if (typeof source?.header?.agentPreset === 'string' && source.header.agentPreset !== '') {
+    preset = source.header.agentPreset
+  }
+  if (preset !== undefined) request.agentPreset = preset
+
+  let created
+  try {
+    created = await sessionController.create(request)
+  } catch (error) {
+    const message = String(error?.message ?? error)
+    const createdSessionId = typeof error?.details?.sessionId === 'string'
+      ? error.details.sessionId
+      : typeof error?.data?.sessionId === 'string'
+        ? error.data.sessionId
+        : typeof error?.sessionId === 'string' ? error.sessionId : undefined
+    const status = /agent-preset|preset|workspace|session\/workspace/i.test(message) ? 409 : 500
+    return {
+      status,
+      payload: {
+        ok: false,
+        error: message,
+        ...(createdSessionId === undefined ? {} : { sessionId: createdSessionId }),
+      },
+    }
+  }
+  if (created === null || typeof created !== 'object' || typeof created.sessionId !== 'string' || created.sessionId === '') {
+    return { status: 500, payload: { ok: false, error: 'session creation returned no sessionId' } }
+  }
+
+  let target = liveSession(ctx, created.sessionId)
+  if (target === undefined && typeof sessionController.resolveAgent === 'function') {
+    try {
+      const resolved = await sessionController.resolveAgent(created.sessionId)
+      target = resolved?.agent?.session
+    } catch {
+      target = undefined
+    }
+  }
+  if (target === undefined) {
+    return {
+      status: 500,
+      payload: { ok: false, error: 'created session is not live', sessionId: created.sessionId },
+    }
+  }
+  if (itemsOf(readRequirementsState(ctx, target)).length > 0) {
+    return {
+      status: 409,
+      payload: { ok: false, error: 'target session is not empty', sessionId: target.id },
+    }
+  }
+
+  const appended = await appendRequirementEvents(target, addPlan.events, deps.append)
+  if (appended.ok === false) {
+    return {
+      status: appended.status ?? 500,
+      payload: { ok: false, error: appended.error, sessionId: target.id },
+    }
+  }
+  return {
+    status: 200,
+    payload: {
+      ok: true,
+      mode: 'new-session',
+      sessionId: target.id,
+      copied: addPlan.events.length,
+      skipped: carry.skipped + addPlan.skipped,
+      items: itemsOf(readRequirementsState(ctx, target)),
+    },
+  }
+}
+
+/**
  * 安装需求数据面。调用方保证 `sessions` / `sessionProjections` / `webServer`
  * 三个服务都存在（由 ctx.inject 等待）。`store` 为全局域存储，缺失时全局路由
  * 使用空实现（只读空清单、写入返回 500），不影响会话域。
@@ -690,6 +995,7 @@ export function installRequirementsData(ctx, store) {
     getItems: () => [],
     getState: () => ({ items: [], rev: 0, updatedAt: 0 }),
     apply: async () => ({ ok: false, status: 500, error: 'global requirements store unavailable' }),
+    addMany: async () => ({ ok: false, status: 500, error: 'global requirements store unavailable' }),
   }
 
   ctx.effect(() => ctx.sessionProjections.register({
@@ -841,6 +1147,31 @@ export function installRequirementsData(ctx, store) {
             return
           }
           sendJson(res, 200, payloadOf(readRequirementsState(ctx, session)))
+          return
+        }
+        if (url.pathname === `${ROUTE_PREFIX}/carry`) {
+          if ((req.method ?? 'POST') !== 'POST') {
+            sendJson(res, 405, { ok: false, error: 'method not allowed' })
+            return
+          }
+          const body = await readBody(req, MAX_BODY)
+          if (body.tooLarge === true) {
+            sendJson(res, 413, { ok: false, error: 'body too large' })
+            return
+          }
+          let parsed
+          try {
+            parsed = body.raw.trim() === '' ? {} : JSON.parse(body.raw)
+          } catch {
+            sendJson(res, 400, { ok: false, error: 'invalid json' })
+            return
+          }
+          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            sendJson(res, 400, { ok: false, error: 'body must be an object' })
+            return
+          }
+          const outcome = await handleCarryRequest(ctx, globalStore, parsed)
+          sendJson(res, outcome.status, outcome.payload)
           return
         }
         sendJson(res, 404, { ok: false, error: 'not found' })
