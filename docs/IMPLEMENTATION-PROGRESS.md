@@ -681,3 +681,21 @@
 - 测试：复审修复后 `node --test test/requirements-carry.test.mjs test/requirements-section.test.mjs` 32/32；语法检查与 `git diff --check` 通过。
 - 本次修复未重跑浏览器 DOM；客户端改动限于错误中的目标 id 去重与全局复制 toast 文案，字段提取由新增 `/carry` 路由级测试覆盖。
 - 当前 3080 Web 进程仍为 PID `12188`（启动于 09:52 的旧构建）；未擅自重启用户宿主会话。重启后加载本次安装的代码，再刷新页面复核按钮、toast 与新会话打开流程。
+
+## 修订四十七：要求列表每行增加「复制」按钮（2026-12-22）
+
+- 触发：要求在「当前对话 / 全局」要求列表的每行编辑、删除之外增加复制按钮。
+- Client：`RequirementsButton` 的行内操作新增 `复制`（带 `data-enkeep-requirements-copy`），位于编辑之前；点击调用现有 `copyTextToClipboard(item.text)`，成功 toast「已复制这条要求」，失败显示行内错误「复制要求失败」。按钮在待处理或无编辑能力时与编辑/删除同样禁用。
+- 作用域：沿用当前页签的 `activeItems`，当前对话与全局要求行都显示复制按钮；编辑态行仍只显示输入框与保存。
+- 文档：`docs/DETAIL.md` 的行操作说明更新为 copy/edit/delete；`README.md` 持久要求条目补充行内复制说明。
+- 验证：`node --check client.js`、`git diff --check` 通过；既有 32 项测试未改动。
+- 生效方式：本次仅改客户端，`client-hmr` 已启用；打包安装后由 HMR 轮询重建客户端模块，刷新页面即可，无需重启 DSH。最终安装记录见修订四十八。
+
+## 修订四十八：要求行「复制」按钮打包安装与免重启验证（2026-12-22）
+
+- 最终 tarball：`vendor/install-20261222-091608/dsh-enkeep-0.3.2.tgz`（459,796 B；SHA256 `78D0157198CC44E9BEDD878B8D7715F3A0C02434525262E82F4B3BB804144E3D`）；未覆盖旧 tarball。
+- 备份：`C:\Users\mason\.dsh\profiles\web\.backups\20261222-091608\`（`package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`node_modules/dsh-enkeep`）。
+- 安装：`dsh plugin --profile web add file:C:/dev/dsh-enkeep/vendor/install-20261222-091608/dsh-enkeep-0.3.2.tgz` exit 0；安装副本 `requirements.js/client.js/index.js/state.js` 与源码 SHA256 全部一致（`client.js` = `D6AC89A19A6D44060329AF63842EEDF77B4B5FF2E2AE7F4BE4366FCDE78B3C3F`）；`dsh --profile web --dump-config` exit 0。
+- 配置：安装前后 `cordis.patch.yml` SHA256 均为 `2AD8855C47766B7F79417FE54CE9D2199DAA8C8DC8903EBD1C4C7E51FE3631D8`（该文件在 09:05 已有用户侧改动，非本次安装造成）。
+- 免重启生效：当前 3080 为 PID `15280`（启动于 2026-12-21 16:19:53），安装期间未重启；`client-hmr` 轮询后页面加载新客户端。实际页面要求面板可见行按钮「复制 / 编辑 / 删除」；全局页签 3 行均显示且可用，点击第 1 行「复制」后剪贴板内容与全局第 1 条要求原文完全一致（86 字符），随后已恢复原剪贴板并切回当前对话页签、收起面板；全局要求仍为 3 条。
+- 测试：`node --test test/*.test.mjs` 32/32；`node --check client.js`、`node --check requirements.js`、`git diff --check` 通过。

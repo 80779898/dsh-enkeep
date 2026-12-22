@@ -2354,6 +2354,12 @@ window.__ModuleLoader__.load({
         setEditingId(null)
         setEditText('')
       }
+      const copyRequirement = (item) => {
+        copyTextToClipboard(item.text).then((ok) => {
+          if (ok) showRequirementsToast('已复制这条要求')
+          else showError('复制要求失败')
+        }, () => showError('复制要求失败'))
+      }
       const switchTab = (value) => {
         setTab(value)
         setEditingId(null)
@@ -2387,6 +2393,15 @@ window.__ModuleLoader__.load({
         return h('li', { key: item.id, className: 'ekeep-req-row', 'data-enkeep-requirements-row': '' },
           h('div', { className: 'ekeep-req-text', 'data-enkeep-requirements-text': '' }, item.text),
           h('div', { className: 'ekeep-req-actions', 'data-enkeep-requirements-actions': '' },
+            h('button', {
+              className: 'ekeep-req-action',
+              'data-enkeep-requirements-action': '',
+              'data-enkeep-requirements-copy': '',
+              type: 'button',
+              title: '复制这条要求',
+              disabled: pending || !canEdit,
+              onClick: () => copyRequirement(item),
+            }, '复制'),
             h('button', {
               className: 'ekeep-req-action',
               'data-enkeep-requirements-action': '',

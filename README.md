@@ -24,7 +24,8 @@ It is a plugin **bundle** for DSH 0.3.
 - **Persistent requirements** — a conversation-scoped projection and a global
   list, editable from the composer and via the `requirement` model tool;
   carry the current conversation's requirements into a new conversation or
-  copy them to the global list with duplicate skipping.
+  copy them to the global list with duplicate skipping; each list row can
+  also copy its requirement text to the clipboard.
 - **Dark-text tone** — `default`, `soft`, and `dim` text colour levels for the
   plugin's own surfaces; light mode is unchanged.
 - **Optional integrations** — git-panel split handle and Mermaid diagram fit
