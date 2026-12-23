@@ -733,3 +733,11 @@
 - 提交与推送：提交 `3490f12`（`feat(last-prompt): add context metadata and fix header stats overlap`），包含 `client.js`、`README.md`、`docs/DETAIL.md`、`docs/DOCK-STATS-TO-HEADER-PLAN.md`、`docs/IMPLEMENTATION-PROGRESS.md` 与迁移后的计划文档；`git push origin main` 成功（`707eb11..3490f12`）。
 - 打包与安装（提交后从 `3490f12` 工作树执行）：`vendor/install-20261223-163623/dsh-enkeep-0.3.2.tgz`（473,648 B；SHA256 `64D826AD1A73ED57B60BAFF196DFDC568D3E69D21C04F769D4AA8DC14B40B008`）；未覆盖旧 tarball。执行 `dsh plugin --profile web remove/add` 成功，profile 依赖改为该 tarball；源码与安装副本 `client.js` SHA256 仍均为 `3AA9F0A11E31E39F0776D0E19C0C1A7A3B0E150042CAE24433D6824F65D17A9C`。安装包内已包含迁移后的计划文档与修订五十。
 - 生效与回归：DSH 3080 仍为 PID `15280`（启动于 2026-12-21 16:19:53），未重启；`cordis.patch.yml` 仍为 `statsInHeader: true`；本修订前 `node --test test/*.test.mjs` 32/32、`node --check client.js`、`git diff --check` 通过。修订五十一本身在 `163623` 打包之后追加，故该安装包内进度文档止于修订五十；仓库随后提交本修订并推送。
+
+## 修订五十二：上一条指令条两行截断在窄宽度下露出第三行（2026-12-23）
+
+- 触发：用户反馈页面较窄时，上一条指令条本应只显示 2 行，却能看到第三行的部分文字。
+- 根因：`[data-enkeep-lastprompt-text]` 原先用 `padding:6px 12px` 提供纵向间距。`-webkit-line-clamp:2` 把内容盒高度裁到 2 行（33.6px），但 `overflow:hidden` 的裁剪边是 **padding 盒**，第三行文字从内容盒溢出后恰好画进底部 6px padding，导致第三行露出 6px；`1.4` 行高下 `Range.getClientRects()` 在 640/500/400/360 宽度测得 `visibleThirdPx=6`，1440 宽度只有 2 行、没有溢出。
+- 修复（`client.js`）：文字区改为 `padding:0 12px; margin:6px 0`，把纵向间距移出截断盒；内容盒、margin 盒总高和卡片高度保持不变，第三行在文字区边界被裁掉，hover 复制浮层仍以整条为定位基准。
+- 验证：在真实 3080 页面（当前会话的长指令）测试 1440/640/500/400/360 宽度，`visibleThirdPx` 均为 0，`inner` 高度保持 47.59px、首行位置不变；400 宽度下 hover 复制按钮显示在条内（`x=323..365`），不移动文字，剪贴板内容与 68 字符指令完全一致。静态复现页与真实页面结论一致；`node --check client.js`、`node --test test/*.test.mjs` 32/32、`git diff --check` 通过。
+- 打包安装：`vendor/install-20261223-164504/dsh-enkeep-0.3.2.tgz`（474,433 B；SHA256 `9CA7C873AF625E4FE473A6AF542B915FAA6B80A3B7B28F1548CECC67A25D04DB`）；源码与安装副本 `client.js` SHA256 均为 `43A06DAA33B58AE298FBA854AC3CAB1EC4574FCA4944982AB3B8D0ED42D2080E`，profile 依赖已指向该 tarball；DSH 仍为 PID `15280`，未重启。临时复现脚本与截图目录 `C:\Users\mason\AppData\Local\Temp\dsh-enkeep-lineclamp-20261223` 已删除。本轮改动未 commit/push。

@@ -655,7 +655,10 @@ window.__ModuleLoader__.load({
       'flex:1;min-width:0;color:var(--enkeep-fg, var(--dsw-alias-label-primary, #ddd));',
       // 文字区 flex:1 占满整行；按钮走 absolute 浮层、不进 flex 流，
       // 显现时也不挤压文字，断行/截断位置恒定。
-      'box-sizing:border-box;padding:6px 12px;',
+      // 纵向间距必须用 margin 而不是 padding：line-clamp 把内容盒高度裁到
+      // 2 行，但 overflow:hidden 的裁剪边在 padding 盒；带 padding-bottom 时
+      // 窄宽度下第 3 行会从底部 padding 露出约 6px（实测 640/500/400/360）。
+      'box-sizing:border-box;margin:6px 0;padding:0 12px;',
       'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;',
       'overflow:hidden;word-break:break-word;}',
       // Copy button: absolute overlay — stays OUT of the flex flow so showing it
