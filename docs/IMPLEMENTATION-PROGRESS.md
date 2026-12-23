@@ -725,3 +725,11 @@
 - DSH 3080 进程检查：PID `15280`（`node.exe`），启动 2026-12-21 16:19:53，安装与验收期间未重启；仅通过 HMR/刷新加载新客户端。
 - 文档：`docs/DETAIL.md` 统计行条目、`docs/DOCK-STATS-TO-HEADER-PLAN.md` §12 记录根因、修复与验收；`README.md` 上一条指令条说明同步。
 - 清理：临时验证脚本与输出目录 `C:\Users\mason\AppData\Local\Temp\dsh-enkeep-verify-20261223` 已删除；未 commit/push。
+
+## 修订五十一：收尾清理、提交推送与按提交树重新打包安装（2026-12-23）
+
+- 触发：用户要求「清理测试与临时产物 → 提交 → 推送；打包安装更新」。
+- 清理：将已批准计划 `plans/LASTPROMPT-CONTEXT-METADATA-PLAN.md` 移入仓库既有计划目录 `docs/LASTPROMPT-CONTEXT-METADATA-PLAN.md`，同步修订四十九中的引用，并删除空的 `plans/`；删除本次功能迭代产生的中间 tarball 目录 `install-20261223-153615`、`154044`、`155610`、`160942`、`161312`；保留本次验收包 `install-20261223-162311` 与提交后安装包。临时浏览器验证目录已在前一轮删除，仓库无其他未提交测试产物。
+- 提交与推送：提交 `3490f12`（`feat(last-prompt): add context metadata and fix header stats overlap`），包含 `client.js`、`README.md`、`docs/DETAIL.md`、`docs/DOCK-STATS-TO-HEADER-PLAN.md`、`docs/IMPLEMENTATION-PROGRESS.md` 与迁移后的计划文档；`git push origin main` 成功（`707eb11..3490f12`）。
+- 打包与安装（提交后从 `3490f12` 工作树执行）：`vendor/install-20261223-163623/dsh-enkeep-0.3.2.tgz`（473,648 B；SHA256 `64D826AD1A73ED57B60BAFF196DFDC568D3E69D21C04F769D4AA8DC14B40B008`）；未覆盖旧 tarball。执行 `dsh plugin --profile web remove/add` 成功，profile 依赖改为该 tarball；源码与安装副本 `client.js` SHA256 仍均为 `3AA9F0A11E31E39F0776D0E19C0C1A7A3B0E150042CAE24433D6824F65D17A9C`。安装包内已包含迁移后的计划文档与修订五十。
+- 生效与回归：DSH 3080 仍为 PID `15280`（启动于 2026-12-21 16:19:53），未重启；`cordis.patch.yml` 仍为 `statsInHeader: true`；本修订前 `node --test test/*.test.mjs` 32/32、`node --check client.js`、`git diff --check` 通过。修订五十一本身在 `163623` 打包之后追加，故该安装包内进度文档止于修订五十；仓库随后提交本修订并推送。
