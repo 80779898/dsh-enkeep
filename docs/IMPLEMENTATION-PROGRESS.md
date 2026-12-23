@@ -699,3 +699,29 @@
 - 配置：安装前后 `cordis.patch.yml` SHA256 均为 `2AD8855C47766B7F79417FE54CE9D2199DAA8C8DC8903EBD1C4C7E51FE3631D8`（该文件在 09:05 已有用户侧改动，非本次安装造成）。
 - 免重启生效：当前 3080 为 PID `15280`（启动于 2026-12-21 16:19:53），安装期间未重启；`client-hmr` 轮询后页面加载新客户端。实际页面要求面板可见行按钮「复制 / 编辑 / 删除」；全局页签 3 行均显示且可用，点击第 1 行「复制」后剪贴板内容与全局第 1 条要求原文完全一致（86 字符），随后已恢复原剪贴板并切回当前对话页签、收起面板；全局要求仍为 3 条。
 - 测试：`node --test test/*.test.mjs` 32/32；`node --check client.js`、`node --check requirements.js`、`git diff --check` 通过。
+
+## 修订四十九：上一条指令条加入工作目录/对话标题/Git 分支与两段式背景（2026-12-23）
+
+- 触发：批准 `docs/LASTPROMPT-CONTEXT-METADATA-PLAN.md`，在 composer 上方「上一条指令」条加入上下文元信息；按用户多轮展示要求收敛为「一行前后两段不同背景」，不加字段标签、标题文字或冒号。
+- Client（`client.js`）：
+  - 槽位注册向条传入 `sessionId`、`useProjection`、`useSessions`、`useWorkspaces`、`loadBranch`。工作目录按 `useProjection('workingDirectory')` → Session row `cwd` → 所属 Workspace `path` 优先并取 basename；标题取真实 `title`，否则仅在 `displayTitle` 既非目录名也非 sessionId 时使用；分支经懒加载 `remote.forgePanel` 调用 `worktreeBases(sessionId, '', signal)` 读取 `current.name`，Forge 缺失、非 git 目录或 detached 时省略。
+  - 分支在 session+cwd、新指令、窗口 focus 与 visibility 可见时刷新；AbortController + 请求序号避免旧响应写回；不订阅 Forge 面板流。各字段独立省略，空会话不渲染条，复制按钮只复制指令正文，仍为不挤压文字的 absolute 浮层。
+  - 最终外观：去掉「上一条指令」标签/冒号/逐字段标签与分隔线；前段元信息为整高淡色背景（`--dsw-alias-interactive-bg-hover`），后段指令段沿用卡片背景，两段无间隙并由内层圆角裁剪；元信息与指令文字同色；前段上限 46%，字段各自截断，复制不挤压文字。
+- 文档：`README.md` 的 Last-prompt bar、`docs/DETAIL.md` 对应条目、计划 §8 记录方案演化与最终设计。
+- 浏览器验收（最终 162311 包加载后的 3080 页面，headless Edge，1440 与 400/500/640/900/1600 宽度）：两段背景分别为 `rgba(38, 49, 72, 0.06)` 与 `rgb(255, 255, 255)`、相邻无缝且整高；无 label/冒号/逐字段标签/分隔线；元信息与指令文字色均 `rgb(15, 17, 21)`；目录/标题/分支正确，非 git 会话 `.dsh` 不带分支，切回 git 会话恢复 `main`；400/500 截断、640+ 不溢出，各宽度无页面水平滚动；复制只复制指令（68/68 字符）且 hover 不移动文字；样式表含新背景规则、无旧 label 规则。该次运行控制台出现 1 次官方 `dsh-client-ui-sidebar-right` 的 `Session reference ... is released` 竞态错误（非 enkeep 代码路径），已按官方既有问题记录，其余意外错误为 0。
+- 说明：功能初版曾用临时 tarball `install-20261223-155610` 加载验证；此后仅叠加统计行修复，上一条指令条代码未再改变。
+
+## 修订五十：顶部统计行与顶栏重叠修复、最终打包安装与验收（2026-12-23）
+
+- 触发：用户反馈顶部统计行被「后台任务」等顶栏内容挡在后面可以接受，但前层没有背景色，两层文字叠在一起看不清，希望前层有背景色。
+- 根因：统计行 `z-index:0`、header `z-index:8`，顶栏前层块背景透明；旧量尺只观察 `header` 盒子，后台任务岛使右侧按钮组横向变宽后 header 自身尺寸未变，`--enkeep-stats-right` 停留在旧值 `120px`（实测正确值 `192.7px`），右侧「后台任务 1 会话面板 后台任务 1」按钮压到统计行造成叠字。
+- 修复：
+  1. `startStatsDockMeasure()` 增加 header 子树 `MutationObserver`（`childList/subtree/characterData`）与顶栏右组 `ResizeObserver`（观察 `border-box`）；在 header/右组替换时对称断开重建，卸载时与既有观察器一起清理。保留窗口 `resize` 与 `requestAnimationFrame` 合并逻辑。
+  2. `STATS_DOCK_ON` 作用域内给顶栏前层 `crumbs`、`headerActions`、`headerUtilities`、`headerCorner` 以及页签容器内 `button` 加 `background:var(--dsw-alias-bg-base)`（与对话根面板同色）；页签容器本身（300px 居中带）不整块铺背景，避免空白页签区遮住统计行。层级和交互不变，官方弹层仍在上层。
+- 最终 tarball：`vendor/install-20261223-162311/dsh-enkeep-0.3.2.tgz`（464,900 B；SHA256 `BE6188C8806E65575BC56AF5D6F1AF540818FFF33259B0E0830CD77900A20D55`）；未覆盖旧 tarball。安装后源码与 `profiles/web/node_modules/dsh-enkeep/client.js` SHA256 均为 `3AA9F0A11E31E39F0776D0E19C0C1A7A3B0E150042CAE24433D6824F65D17A9C`；profile 依赖指向该 tarball，`cordis.patch.yml` 仍为 `statsInHeader: true`。
+- 离线验证：`node --check client.js`、`node --test test/*.test.mjs` 32/32、`git diff --check` 通过。
+- 统计行浏览器验收（headless Edge，最终安装包）：1440 下 `data-enkeep-stats-dock="on"` 且唯一官方 dock 行固定定位；`--enkeep-stats-right` 为 `192.7px`，与当前右组左缘 `1255.34` 对应的 `192.66px` 一致；dock 右缘 `1247.31` 等于右组左缘 − 8px；与「后台任务/会话面板」无重叠。header 仍为 z-index 8、dock 为 0；`crumbs/headerActions/headerUtilities/headerCorner` 与页签按钮计算背景均为不透明 `rgb(255,255,255)`，页签容器保持透明，统计行自身透明背景保留；无水平滚动、标题未塌缩。将右组临时设为 300px 宽后，量尺随 `border-box` 重测，dock 右缘更新为 `1084`（新左缘 1092 − 8），恢复后回到 `1247.31`。1024 与 900 宽度下标题、标准模式、对话/轨迹页签文字与统计行重叠时，均被前层不透明背景覆盖（无未覆盖文本）。该次运行无任何控制台错误。
+- 上一条指令条在最终包上复跑通过，详情见修订四十九；仍记录到 1 次官方右侧栏会话引用竞态错误。PS：`verify-two-tone` 的宽度循环中已先将鼠标移开，修复了上一轮复制按钮被 hover 残留误判为未隐藏的测试假失败。
+- DSH 3080 进程检查：PID `15280`（`node.exe`），启动 2026-12-21 16:19:53，安装与验收期间未重启；仅通过 HMR/刷新加载新客户端。
+- 文档：`docs/DETAIL.md` 统计行条目、`docs/DOCK-STATS-TO-HEADER-PLAN.md` §12 记录根因、修复与验收；`README.md` 上一条指令条说明同步。
+- 清理：临时验证脚本与输出目录 `C:\Users\mason\AppData\Local\Temp\dsh-enkeep-verify-20261223` 已删除；未 commit/push。

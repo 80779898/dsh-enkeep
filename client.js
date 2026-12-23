@@ -632,17 +632,30 @@ window.__ModuleLoader__.load({
       'margin:0 auto -2px;padding:0;pointer-events:auto;',
       '}',
       '[data-enkeep-lastprompt-inner]{',
-      'display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;',
-      'padding:6px 12px;min-height:34px;border-radius:8px;',
+      'display:flex;align-items:center;gap:0;width:100%;box-sizing:border-box;',
+      'padding:0;min-height:34px;border-radius:8px;overflow:hidden;',
       'border:1px solid var(--dsw-alias-border-l3);',
       'background:var(--dsw-alias-bg-layer-2, #2a2b2e);',
       'font-size:12px;line-height:1.4;}',
-      '[data-enkeep-lastprompt-label]{flex:none;opacity:.72;white-space:nowrap;',
-      'color:var(--dsw-alias-label-tertiary, #888);}',
+      // Front context segment (dir, title, branch): plain text with no
+      // per-field labels/chips; one subtly tinted full-height band separates
+      // it from the instruction segment behind. Each field shrinks and
+      // ellipsizes on its own; the group is capped so the prompt keeps flex:1.
+      '[data-enkeep-lastprompt-meta]{display:flex;align-items:center;gap:6px;',
+      'flex:0 1 auto;min-width:0;max-width:46%;overflow:hidden;white-space:nowrap;',
+      'align-self:stretch;box-sizing:border-box;padding:6px 10px 6px 12px;',
+      'background:var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));',
+      'color:var(--enkeep-fg, var(--dsw-alias-label-primary, #ddd));}',
+      '[data-enkeep-lastprompt-meta] > span{flex:0 1 auto;min-width:0;',
+      'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '[data-enkeep-lastprompt-dir]{max-width:10em;}',
+      '[data-enkeep-lastprompt-title]{max-width:16em;}',
+      '[data-enkeep-lastprompt-branch]{max-width:12em;}',
       '[data-enkeep-lastprompt-text]{',
       'flex:1;min-width:0;color:var(--enkeep-fg, var(--dsw-alias-label-primary, #ddd));',
       // 文字区 flex:1 占满整行；按钮走 absolute 浮层、不进 flex 流，
       // 显现时也不挤压文字，断行/截断位置恒定。
+      'box-sizing:border-box;padding:6px 12px;',
       'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;',
       'overflow:hidden;word-break:break-word;}',
       // Copy button: absolute overlay — stays OUT of the flex flow so showing it
@@ -969,6 +982,18 @@ window.__ModuleLoader__.load({
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerActions"],',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerUtilities"],',
       STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerCorner"]{pointer-events:auto;}',
+      // The header is the upper layer; paint its content blocks with the
+      // conversation root's background so overlapping the docked stats row
+      // hides it cleanly. Without this the transparent blocks let both texts
+      // print on top of each other when a title, chip or button overlaps the
+      // row. The tabs container spans the centered header band while its tab
+      // buttons occupy only the left part, so paint the buttons, not the whole
+      // container: stats stay visible in the empty tab-strip area.
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_crumbs"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerActions"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerUtilities"],',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_headerCorner"]{background:var(--dsw-alias-bg-base);}',
+      STATS_DOCK_ON + ' ' + HDR_CONTAINER + ' [class*="wSkVaW_tabs"] button{background:var(--dsw-alias-bg-base);}',
       // 0.3 的 composerSeat 带 `will-change:transform`，这会把它变成
       // `position:fixed` 的包含块：实测 top:17.5px 被渲染成 y=876（=seat.top 858
       // + 17.5），统计行根本没进 header 带。关掉这条提示，fixed 才回到相对视口
@@ -1023,6 +1048,8 @@ window.__ModuleLoader__.load({
       let band = null
       let dock = null
       let headerObserver = null
+      let headerWatcher = null
+      let bandObserver = null
       let dockObserver = null
       let watcher = null
 
@@ -1035,12 +1062,31 @@ window.__ModuleLoader__.load({
         if (nextHeader !== header) {
           header = nextHeader
           if (headerObserver) { headerObserver.disconnect(); headerObserver = null }
+          if (headerWatcher) { headerWatcher.disconnect(); headerWatcher = null }
           if (header && typeof ResizeObserver === 'function') {
             headerObserver = new ResizeObserver(schedule)
             headerObserver.observe(header)
           }
+          // Header content changes can move/resize the right-hand band (e.g.
+          // a background-task island expands the session toggle) without
+          // changing the header box, so the header ResizeObserver alone cannot
+          // see them. Re-measure whenever the header subtree changes.
+          if (header && typeof MutationObserver === 'function') {
+            headerWatcher = new MutationObserver(schedule)
+            headerWatcher.observe(header, { childList: true, subtree: true, characterData: true })
+          }
         }
-        band = bandOf(header)
+        const nextBand = bandOf(header)
+        if (nextBand !== band) {
+          band = nextBand
+          if (bandObserver) { bandObserver.disconnect(); bandObserver = null }
+          if (band && typeof ResizeObserver === 'function') {
+            bandObserver = new ResizeObserver(schedule)
+            // Watch the border box: a padding change on a right-aligned flex
+            // group moves its left edge without changing the content box.
+            bandObserver.observe(band, { box: 'border-box' })
+          }
+        }
         const nextDock = dockOf()
         if (nextDock !== dock) {
           dock = nextDock
@@ -1111,6 +1157,8 @@ window.__ModuleLoader__.load({
         if (raf) cancelAnimationFrame(raf)
         if (settle) clearTimeout(settle)
         if (headerObserver) headerObserver.disconnect()
+        if (headerWatcher) headerWatcher.disconnect()
+        if (bandObserver) bandObserver.disconnect()
         if (dockObserver) dockObserver.disconnect()
         if (watcher) watcher.disconnect()
         window.removeEventListener('resize', schedule)
@@ -1872,10 +1920,39 @@ window.__ModuleLoader__.load({
     // positioning, never overlapping other plugins. Width/centering matches the
     // composer card via CSS. A MutationObserver on <body> only READS the official
     // DOM text into this component's own state; it never mutates React nodes.
-    function LastPromptDockBar() {
+    function LastPromptDockBar({ sessionId, useProjection, useSessions, useWorkspaces, loadBranch }) {
       const [text, setText] = React.useState('')
       const textRef = React.useRef('')
       const rafRef = React.useRef(null)
+      const [branchState, setBranchState] = React.useState({ key: '', name: '' })
+
+      // Same precedence as the official Session panel ProjectRow. Select the
+      // stable Session row once for both cwd and title; the other selectors
+      // return primitives so unrelated store updates do not re-render the bar.
+      const row = typeof useSessions === 'function'
+        ? useSessions((s) => (sessionId === void 0 ? void 0 : (s && s.byId) ? s.byId[sessionId] : undefined))
+        : undefined
+      const currentPath = typeof useProjection === 'function' ? useProjection('workingDirectory') : undefined
+      const workspacePath = typeof useWorkspaces === 'function'
+        ? useWorkspaces((s) => {
+            if (sessionId === void 0 || !s || !Array.isArray(s.items)) return undefined
+            const item = s.items.find((entry) => entry && Array.isArray(entry.sessionIds) && entry.sessionIds.includes(sessionId))
+            return item ? item.path : undefined
+          })
+        : undefined
+      const cwd = currentPath ?? (row && row.cwd) ?? workspacePath
+      const dir = dirName(cwd)
+      const dirLabel = dir || (cwd ? String(cwd) : '')
+      const rawTitle = row && typeof row.title === 'string' ? row.title.trim() : ''
+      const displayTitle = row && typeof row.displayTitle === 'string' ? row.displayTitle.trim() : ''
+      // An untitled Session's displayTitle is usually its directory basename;
+      // do not duplicate the directory or print the bare Session id.
+      const title = rawTitle ||
+        (displayTitle && displayTitle !== dir && displayTitle !== sessionId ? displayTitle : '')
+      // A new prompt is a natural refresh point for the branch: the Agent or
+      // the user may have switched branches during the previous turn.
+      const branchKey = (sessionId !== void 0 && cwd && text) ? String(sessionId) + '\u0000' + String(cwd) : ''
+      const branch = branchKey && branchState.key === branchKey ? branchState.name : ''
 
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
@@ -1921,6 +1998,48 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      // The Forge panel is an optional dependency: loadBranch resolves null
+      // when its Remote service is absent. Only one one-shot worktreeBases
+      // read is kept in flight; don't follow the heavier panel stream.
+      React.useEffect(() => {
+        if (!branchKey || typeof loadBranch !== 'function') return () => {}
+        if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
+        let alive = true
+        let active = null
+        let sequence = 0
+        const request = () => {
+          if (!alive) return
+          if (active) active.abort()
+          const controller = new AbortController()
+          active = controller
+          const mine = ++sequence
+          Promise.resolve()
+            .then(() => loadBranch(sessionId, controller.signal))
+            .then((result) => {
+              if (!alive || controller.signal.aborted || mine !== sequence) return
+              const current = result && result.ok === true && result.value ? result.value.current : null
+              const name = current && typeof current.name === 'string' ? current.name.trim() : ''
+              setBranchState((prev) => (prev.key === branchKey && prev.name === name ? prev : { key: branchKey, name }))
+            }, () => {
+              if (!alive || controller.signal.aborted || mine !== sequence) return
+              setBranchState((prev) => (prev.key === branchKey && prev.name === '' ? prev : { key: branchKey, name: '' }))
+            })
+        }
+        const onFocus = () => { request() }
+        const onVisibility = () => {
+          if (document.visibilityState === 'visible') request()
+        }
+        if (document.visibilityState !== 'hidden') request()
+        window.addEventListener('focus', onFocus)
+        document.addEventListener('visibilitychange', onVisibility)
+        return () => {
+          alive = false
+          if (active) active.abort()
+          window.removeEventListener('focus', onFocus)
+          document.removeEventListener('visibilitychange', onVisibility)
+        }
+      }, [branchKey, text, sessionId, loadBranch])
+
       if (!text) return null // blank session: render nothing, leave no gap
       const copy = (e) => {
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
@@ -1960,9 +2079,36 @@ window.__ModuleLoader__.load({
           } else fallback()
         } catch (err) { fallback() }
       }
+      const metaChildren = []
+      if (dirLabel) {
+        metaChildren.push(h('span', {
+          key: 'dir',
+          'data-enkeep-lastprompt-dir': '',
+          title: cwd ? String(cwd) : undefined,
+        }, dirLabel))
+      }
+      if (title) {
+        metaChildren.push(h('span', {
+          key: 'title',
+          'data-enkeep-lastprompt-title': '',
+          title,
+        }, title))
+      }
+      if (branch) {
+        metaChildren.push(h('span', {
+          key: 'branch',
+          'data-enkeep-lastprompt-branch': '',
+          title: branch,
+        }, branch))
+      }
+      const meta = metaChildren.length
+        ? h('span', { 'data-enkeep-lastprompt-meta': '' }, metaChildren)
+        : null
+      // The two segments are separated by background only: no colon, no
+      // per-field labels, no divider line. The copy button stays an overlay.
       return h('div', { 'data-enkeep-lastprompt': '' },
         h('div', { 'data-enkeep-lastprompt-inner': '' },
-          h('span', { 'data-enkeep-lastprompt-label': '' }, '上一条指令'),
+          meta,
           h('div', { 'data-enkeep-lastprompt-text': '' }, text),
           h('button', {
             'data-enkeep-lastprompt-copy': '',
@@ -5263,6 +5409,24 @@ window.__ModuleLoader__.load({
 
         const form = ctx.configForms.get(NAMESPACE)
 
+        // Optional, lazily acquired Forge Remote for the last-prompt row's
+        // branch. Keeping this out of the top-level `inject` list means enkeep
+        // still activates when the Forge bundle is absent; the label simply
+        // omits the branch then.
+        const forgeBranch = { remote: null }
+        ctx.inject(['remote.forgePanel'], (scope) => {
+          const remote = scope.remote && scope.remote.forgePanel
+          forgeBranch.remote = remote || null
+          scope.effect(() => () => {
+            if (forgeBranch.remote === remote) forgeBranch.remote = null
+          }, 'enkeep: forge branch source')
+        })
+        const loadForgeBranch = (sessionId, signal) => {
+          const remote = forgeBranch.remote
+          if (!remote || typeof remote.worktreeBases !== 'function') return Promise.resolve(null)
+          return remote.worktreeBases(sessionId, '', signal)
+        }
+
         // (0a) Dark text tone → one root variable. The viewer is a portal on
         // <body> while the sidebar lives inside the shell, so a variable on
         // :root reaches both without threading a prop through two component
@@ -5372,7 +5536,13 @@ window.__ModuleLoader__.load({
             name: 'conversation.input.dock',
             id: 'enkeep-last-prompt',
             order: 200, // after git chip (100) / task bar → closest to input
-          }, () => h(LastPromptDockBar)))
+          }, (props) => h(LastPromptDockBar, {
+            sessionId: props.sessionId,
+            useProjection: props.useProjection,
+            useSessions: props.useSessions,
+            useWorkspaces: props.useWorkspaces,
+            loadBranch: loadForgeBranch,
+          })))
           return () => { surface.dispose(); stopDock(); stopStyle() }
         }, 'enkeep: sidebar surface')
 
