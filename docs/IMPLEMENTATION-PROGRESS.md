@@ -741,3 +741,11 @@
 - 修复（`client.js`）：文字区改为 `padding:0 12px; margin:6px 0`，把纵向间距移出截断盒；内容盒、margin 盒总高和卡片高度保持不变，第三行在文字区边界被裁掉，hover 复制浮层仍以整条为定位基准。
 - 验证：在真实 3080 页面（当前会话的长指令）测试 1440/640/500/400/360 宽度，`visibleThirdPx` 均为 0，`inner` 高度保持 47.59px、首行位置不变；400 宽度下 hover 复制按钮显示在条内（`x=323..365`），不移动文字，剪贴板内容与 68 字符指令完全一致。静态复现页与真实页面结论一致；`node --check client.js`、`node --test test/*.test.mjs` 32/32、`git diff --check` 通过。
 - 打包安装：`vendor/install-20261223-164504/dsh-enkeep-0.3.2.tgz`（474,433 B；SHA256 `9CA7C873AF625E4FE473A6AF542B915FAA6B80A3B7B28F1548CECC67A25D04DB`）；源码与安装副本 `client.js` SHA256 均为 `43A06DAA33B58AE298FBA854AC3CAB1EC4574FCA4944982AB3B8D0ED42D2080E`，profile 依赖已指向该 tarball；DSH 仍为 PID `15280`，未重启。临时复现脚本与截图目录 `C:\Users\mason\AppData\Local\Temp\dsh-enkeep-lineclamp-20261223` 已删除。本轮改动未 commit/push。
+
+## 修订五十三：两行截断修复的清理、提交推送与最终安装（2026-12-23）
+
+- 触发：用户要求「清理测试与临时产物 → 提交 → 推送；打包安装；」。
+- 清理：本轮复现脚本与 Edge 临时目录已删除，仓库无未跟踪测试文件或额外中间 tarball；保留修复验收包 `install-20261223-164504` 与提交后的最终安装包。
+- 提交与推送：提交 `fd51987`（`fix(last-prompt): prevent third-line bleed in narrow two-line clamp`），包含 `client.js`、`docs/DETAIL.md`、`docs/IMPLEMENTATION-PROGRESS.md`（修订五十二）；`git push origin main` 成功（`a8292df..fd51987`）。提交前 `node --test test/*.test.mjs` 32/32、`node --check client.js`、`git diff --check` 通过。
+- 打包与安装（从提交树执行）：`vendor/install-20261223-165106/dsh-enkeep-0.3.2.tgz`（475,250 B；SHA256 `4EE729B711CB57702B270803A9EE9B3A9771AFA2F488515F2ECE7003CDB23FFE`）；未覆盖旧 tarball。`dsh plugin --profile web remove/add` 成功，profile 依赖指向该 tarball；源码与安装副本 `client.js` SHA256 均仍为 `43A06DAA33B58AE298FBA854AC3CAB1EC4574FCA4944982AB3B8D0ED42D2080E`（与已做真实页面验收的 164504 包一致）。安装包内已包含修订五十二的进度记录与 `docs/DETAIL.md` 的 margin 说明。
+- 生效：DSH 3080 仍为 PID `15280`（启动于 2026-12-21 16:19:53），未重启；`cordis.patch.yml` 仍为 `statsInHeader: true`。修订五十三在 `165106` 打包之后追加，故该安装包内进度文档止于修订五十二；仓库随后提交本修订并推送。
